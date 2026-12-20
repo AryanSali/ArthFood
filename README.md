@@ -24,16 +24,75 @@
 
 The Android app's application ID is `com.arthfood.billing`. It supports Android API 24 and later, targets API 36, and is configured to compile with API 36.1.
 
-## Getting started
+##Getting Started
 
-### Requirements
+Download and Install (Android)
 
-- Android Studio with the Android SDK platform requested by the project (API 36.1)
-- Gradle 9.3.1 available on your system
-- A Java runtime compatible with the configured Android Gradle Plugin 9.1.1
+ArthFood is an Android application that can be installed directly on your Android device.
 
-The project sets Java source and target compatibility to 11; it does not specify an exact JDK version.
+Requirements
 
+- Android 7.0 (Nougat) or later.
+- Available storage space for the application.
+
+Installation Steps
+
+1. Visit the "ArthFood GitHub Releases" (https://github.com/aryansali208-cloud/ArthFood/releases) page.
+2. Download the latest "ArthFood.apk" file from the Assets section.
+3. Open the downloaded APK file on your Android device.
+4. If prompted, allow installation from this source in your Android settings.
+5. Tap Install and wait for the installation to finish.
+6. Open ArthFood and start managing your business!
+
+Note: Only download APK files from the official ArthFood GitHub repository.
+
+For Developers
+
+If you want to build the application yourself:
+
+Requirements
+
+- Android Studio
+- Android SDK (API 36.1)
+- Compatible Java Development Kit (JDK)
+- Gradle 9.3.1
+
+Build Instructions
+
+1. Clone the repository:
+   
+   git clone https://github.com/aryansali208-cloud/ArthFood.git
+
+2. Open the project in Android Studio.
+
+3. Allow Gradle to sync and download the required dependencies.
+
+4. Build the debug APK using Android Studio:
+   
+   Build → Generate App Bundles or APKs → Generate APKs
+
+5. Find the generated APK at:
+   
+   app/build/outputs/apk/debug/app-debug.apk
+
+You can transfer this APK to your Android device and install it.
+
+Running Tests
+
+gradle :app:testDebugUnitTest
+gradle :app:connectedDebugAndroidTest
+
+The connected-device test requires an Android device or emulator.
+
+Release Builds
+
+Release builds require a signing keystore. Configure the following environment variables:
+
+- "KEYSTORE_PATH"
+- "STORE_PASSWORD"
+- "KEY_PASSWORD"
+
+Keep your signing credentials private and never upload them to GitHub.
 ### Build and run
 
 Clone the repository and build the debug app:
