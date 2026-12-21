@@ -13,6 +13,17 @@ enum class AppLanguage(val code: String, val nativeLabel: String) {
     }
 }
 
+enum class AppThemeMode(val key: String) {
+    SYSTEM("system"),
+    LIGHT("light"),
+    DARK("dark");
+
+    companion object {
+        fun fromKey(key: String?): AppThemeMode =
+            entries.firstOrNull { it.key == key } ?: SYSTEM
+    }
+}
+
 enum class OrderStatus(val key: String) {
     PENDING("PENDING"),
     PACKED("PACKED"),
@@ -249,6 +260,20 @@ data class CustomerSummary(
     val lastOrderAt: Long
 )
 
+data class CustomerAutofillSuggestion(
+    val name: String,
+    val phone: String,
+    val latestAddress: String,
+    val orderCount: Int,
+    val lastOrderAt: Long
+)
+
+data class FrequentCatalogItem(
+    val item: CatalogItem,
+    val defaultPackGrams: Int,
+    val orderFrequency: Int
+)
+
 data class PackSummaryEntry(
     val itemName: String,
     val packGrams: Int,
@@ -287,6 +312,61 @@ data class ParsedWhatsAppOrder(
     val customerAddress: String = "",
     val items: List<OrderLineItem>,
     val unmatchedLines: List<String>
+)
+
+data class CustomerPayment(
+    val id: Long = 0L,
+    val orderId: Long = 0L,
+    val invoiceNumber: String = "",
+    val customerKey: String = "",
+    val customerName: String = "",
+    val amount: Double,
+    val paymentDate: Long = System.currentTimeMillis(),
+    val mode: String = "UPI",
+    val note: String = ""
+)
+
+sealed interface CustomerKhataEntry {
+    val timestamp: Long
+
+    data class OrderEntry(
+        val order: OrderRecord,
+        override val timestamp: Long
+    ) : CustomerKhataEntry
+
+    data class PaymentEntry(
+        val payment: CustomerPayment,
+        override val timestamp: Long
+    ) : CustomerKhataEntry
+}
+
+data class CustomerKhataLedger(
+    val customer: CustomerSummary,
+    val openOrders: List<OrderRecord>,
+    val allOrders: List<OrderRecord>,
+    val payments: List<CustomerPayment>,
+    val timeline: List<CustomerKhataEntry>
+)
+
+data class ProfitTrendBucket(
+    val key: String,
+    val label: String,
+    val sales: Double,
+    val vendorCost: Double,
+    val netProfit: Double,
+    val marginPercent: Double,
+    val orderCount: Int
+)
+
+data class TopItemInsight(
+    val itemName: String,
+    val totalPacks: Int,
+    val totalGrams: Int,
+    val totalSales: Double,
+    val totalCost: Double,
+    val netProfit: Double,
+    val marginPercent: Double,
+    val salesSharePercent: Double
 )
 
 data class BackupInspectionSummary(

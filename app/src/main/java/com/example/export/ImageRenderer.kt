@@ -1,7 +1,10 @@
 package com.example.export
 
+import android.app.Activity
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -17,6 +20,7 @@ import android.provider.MediaStore
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Log
 import androidx.core.content.FileProvider
 import com.example.R
 import com.example.data.model.AppLanguage
@@ -30,16 +34,11 @@ import com.example.i18n.StringsRepo
 import com.example.util.Formatters
 import java.io.File
 import java.io.FileOutputStream
-import java.text.DecimalFormat
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 object ImageRenderer {
 
-    private val moneyFmt = DecimalFormat("#,##0.##")
-    private val dateFmt = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
-    private val shortDateFmt = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
+    private const val TAG = "ImageRenderer"
 
     private val basilDark = Color.parseColor("#1B5E20")
     private val basil = Color.parseColor("#2E7D32")
@@ -60,11 +59,15 @@ object ImageRenderer {
         if (logoPath.isNotBlank()) {
             val file = File(logoPath)
             if (file.exists()) {
-                return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()
+                return runCatching { BitmapFactory.decodeFile(file.absolutePath) }
+                    .onFailure { Log.w(TAG, "Failed to decode custom logo at $logoPath", it) }
+                    .getOrNull()
             }
         }
         return runCatching {
             BitmapFactory.decodeResource(context.resources, R.drawable.arthfood_icon_fg)
+        }.onFailure {
+            Log.w(TAG, "Failed to decode fallback logo resource", it)
         }.getOrNull()
     }
 
@@ -87,9 +90,10 @@ object ImageRenderer {
                 (if (order.discount > 0) 1 else 0) +
                 (if (order.taxAmount > 0) 1 else 0)
 
-        val estimatedHeight = (690f + order.items.size * itemHeight + extraChargeRows * 42f + 360f)
+        val showPayQr = profile.upiId.isNotBlank() && order.balanceDue > 0.0 && !isReceipt
+        val estimatedHeight = (690f + order.items.size * itemHeight + extraChargeRows * 42f + (if (showPayQr) 390f else 360f))
             .toInt()
-            .coerceAtLeast(1260)
+            .coerceAtLeast(if (showPayQr) 1310 else 1260)
 
         val bmp = Bitmap.createBitmap(width, estimatedHeight, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -123,9 +127,9 @@ object ImageRenderer {
 
         val rightColRight = width - pad
         val badgeTitle = if (isReceipt) {
-            if (invoiceLang == AppLanguage.EN) "CUSTOMER ORDER PAYMENT RECEIPT" else s.invReceiptTitle
+            if (invoiceLang == AppLanguage.EN) s.common.invOrderReceiptBadge else s.invReceiptTitle
         } else {
-            if (invoiceLang == AppLanguage.EN) "CUSTOMER ORDER INVOICE" else s.invTitle
+            if (invoiceLang == AppLanguage.EN) s.common.invOrderInvoiceBadge else s.invTitle
         }
         pText.textSize = 20f
         pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
@@ -151,7 +155,7 @@ object ImageRenderer {
         pText.typeface = Typeface.DEFAULT
         pText.textSize = 20f
         pText.color = mutedInk
-        canvas.drawText("${s.invDatePrefix} ${shortDateFmt.format(Date(order.createdAt))}", rightColRight, headerTop + 104f, pText)
+        canvas.drawText("${s.invDatePrefix} ${Formatters.formatDate(order.createdAt)}", rightColRight, headerTop + 104f, pText)
         val taxDisplay = profile.taxLine.ifBlank { s.noGstDefault }
         canvas.drawText(taxDisplay.take(36), rightColRight, headerTop + 132f, pText)
         pText.textAlign = Paint.Align.LEFT
@@ -218,7 +222,7 @@ object ImageRenderer {
 
         pText.color = ink
         pText.textSize = 26f
-        canvas.drawText(order.customerName.ifBlank { "Walk-in Customer" }.take(34), pad + 20f, stripTop + 62f, pText)
+        canvas.drawText(order.customerName.ifBlank { s.common.walkInCustomer }.take(34), pad + 20f, stripTop + 62f, pText)
 
         pText.typeface = Typeface.DEFAULT
         pText.textSize = 20f
@@ -234,10 +238,10 @@ object ImageRenderer {
         // Right: Order Sent & Payment Received Stamps
         pText.textAlign = Paint.Align.RIGHT
         val sentStampText = if (order.isSent) {
-            val dt = if (order.sentAt > 0L) " · ${shortDateFmt.format(Date(order.sentAt))}" else ""
-            "ORDER SENT$dt"
+            val dt = if (order.sentAt > 0L) " · ${Formatters.formatDate(order.sentAt)}" else ""
+            "${s.common.invOrderSentStamp}$dt"
         } else {
-            "IN PROCESS (NOT SENT)"
+            s.common.invInProcessStamp
         }
         pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         pText.textSize = 20f
@@ -246,8 +250,8 @@ object ImageRenderer {
 
         val payStampText = when (order.paymentStatus) {
             PaymentStatus.PAID -> {
-                val dt = if (order.paidAt > 0L) " · ${shortDateFmt.format(Date(order.paidAt))}" else ""
-                "PAYMENT RECEIVED$dt"
+                val dt = if (order.paidAt > 0L) " · ${Formatters.formatDate(order.paidAt)}" else ""
+                "${s.common.invPaymentReceivedStamp}$dt"
             }
             PaymentStatus.PARTIAL -> "${s.partial.uppercase()}: ${formatMoney(order.effectivePaidAmount)}"
             PaymentStatus.UNPAID -> "${s.invBalanceDue.uppercase()}: ${formatMoney(order.balanceDue)}"
@@ -259,7 +263,7 @@ object ImageRenderer {
             pText.typeface = Typeface.DEFAULT
             pText.textSize = 18f
             pText.color = mutedInk
-            canvas.drawText("Due: ${formatMoney(order.balanceDue)}", rightColRight - 20f, stripTop + 118f, pText)
+            canvas.drawText("${s.common.invDueShortPrefix} ${formatMoney(order.balanceDue)}", rightColRight - 20f, stripTop + 118f, pText)
         }
         pText.textAlign = Paint.Align.LEFT
 
@@ -308,7 +312,7 @@ object ImageRenderer {
 
             pText.textAlign = Paint.Align.RIGHT
             pText.color = if (li.isFreeSample) Color.parseColor("#92400E") else ink
-            canvas.drawText(if (li.isFreeSample) "Sample" else formatMoney(li.unitPrice), colRateX, y + 32f, pText)
+            canvas.drawText(if (li.isFreeSample) s.common.invSampleRateLabel else formatMoney(li.unitPrice), colRateX, y + 32f, pText)
 
             pText.color = ink
             canvas.drawText("${li.quantity}", colQtyX, y + 32f, pText)
@@ -349,7 +353,7 @@ object ImageRenderer {
         if (order.deliveryCharge > 0) drawTotalRow(s.invDelivery, formatMoney(order.deliveryCharge))
         if (order.otherCharge > 0) drawTotalRow(s.invOtherCharges, formatMoney(order.otherCharge))
         if (order.discount > 0) drawTotalRow(s.invDiscount, "-${formatMoney(order.discount)}", highlightColor = basil)
-        if (order.taxAmount > 0) drawTotalRow("${s.invTax} (${moneyFmt.format(order.taxPercent)}%)", formatMoney(order.taxAmount))
+        if (order.taxAmount > 0) drawTotalRow("${s.invTax} (${Formatters.formatCompactNumber(order.taxPercent)}%)", formatMoney(order.taxAmount))
 
         pFill.color = basilSoft
         canvas.drawRoundRect(RectF(totBoxLeft, ty - 24f, rightColRight, ty + 28f), 12f, 12f, pFill)
@@ -371,13 +375,14 @@ object ImageRenderer {
         }
 
         // Footer Divider
-        val footerTop = maxOf(ty + 20f, y + 220f).coerceAtMost(estimatedHeight - 255f)
+        val footerTop = maxOf(ty + 20f, y + 220f).coerceAtMost(estimatedHeight - if (showPayQr) 290f else 255f)
         pFill.color = Color.parseColor("#E5E7EB")
         canvas.drawRect(pad, footerTop, width - pad, footerTop + 2f, pFill)
 
-        val qrSize = 168
+        val qrSize = if (showPayQr) 152 else 168
         val qrBoxLeft = rightColRight - qrSize - 24f
-        val footerTextMaxW = (qrBoxLeft - pad - 24f).toInt().coerceAtLeast(360)
+        val payQrBoxLeft = qrBoxLeft - qrSize - 38f
+        val footerTextMaxW = ((if (showPayQr) payQrBoxLeft else qrBoxLeft) - pad - 20f).toInt().coerceAtLeast(300)
 
         var fy = footerTop + 30f
         if (profile.thankYouNote.isNotBlank()) {
@@ -403,7 +408,7 @@ object ImageRenderer {
         pText.textSize = 20f
         pText.color = ink
         if (contactParts.isNotBlank()) {
-            val contactLine = if (hasWa) "Contact: $contactParts  [WhatsApp]" else "Contact: $contactParts"
+            val contactLine = if (hasWa) "${s.common.invContactPrefix} $contactParts  [WhatsApp]" else "${s.common.invContactPrefix} $contactParts"
             canvas.drawText(contactLine, pad, fy + 18f, pText)
             fy += 30f
         }
@@ -411,31 +416,75 @@ object ImageRenderer {
             pText.typeface = Typeface.DEFAULT
             pText.textSize = 18f
             pText.color = mutedInk
-            canvas.drawText(profile.fullAddress.replace("\n", ", ").take(62), pad, fy + 18f, pText)
+            canvas.drawText(profile.fullAddress.replace("\n", ", ").take(if (showPayQr) 46 else 62), pad, fy + 18f, pText)
             fy += 28f
         }
         pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
         pText.textSize = 18f
         pText.color = basilDark
-        canvas.drawText("Scan QR to save our contact in 1 tap →", pad, fy + 20f, pText)
+        canvas.drawText(s.common.invScanToSaveContactLine, pad, fy + 20f, pText)
+
+        if (showPayQr) {
+            val upiUri = QrCodeGenerator.buildUpiPaymentUri(
+                upiId = profile.upiId,
+                payeeName = profile.businessName.ifBlank { "ArthFood Kitchen" },
+                amount = order.balanceDue,
+                note = order.invoiceNumber
+            )
+            val payQr = QrCodeGenerator.generateQrBitmap(upiUri, qrSize, basilDark, Color.WHITE)
+            val payBoxRight = payQrBoxLeft + qrSize + 24f
+            pFill.color = Color.WHITE
+            canvas.drawRoundRect(RectF(payQrBoxLeft, footerTop + 18f, payBoxRight, footerTop + qrSize + 68f), 14f, 14f, pFill)
+            pFill.style = Paint.Style.STROKE
+            pFill.strokeWidth = 2f
+            pFill.color = basil
+            canvas.drawRoundRect(RectF(payQrBoxLeft, footerTop + 18f, payBoxRight, footerTop + qrSize + 68f), 14f, 14f, pFill)
+            pFill.style = Paint.Style.FILL
+            canvas.drawBitmap(payQr, payQrBoxLeft + 12f, footerTop + 28f, null)
+
+            pText.textAlign = Paint.Align.CENTER
+            pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            pText.textSize = 16f
+            pText.color = basilDark
+            canvas.drawText(
+                "${s.insightsAndKhata.upiPayQrBtn} · ${formatMoney(order.balanceDue)}",
+                (payQrBoxLeft + payBoxRight) / 2f,
+                footerTop + qrSize + 52f,
+                pText
+            )
+            pText.textAlign = Paint.Align.LEFT
+        }
 
         // Framed vCard QR on Right
         val vCardQr = QrCodeGenerator.generateQrBitmap(QrCodeGenerator.buildVCardString(profile), qrSize, basilDark, Color.WHITE)
         pFill.color = Color.WHITE
-        canvas.drawRoundRect(RectF(qrBoxLeft, footerTop + 18f, rightColRight, footerTop + qrSize + 42f), 14f, 14f, pFill)
+        canvas.drawRoundRect(RectF(qrBoxLeft, footerTop + 18f, rightColRight, footerTop + qrSize + (if (showPayQr) 68f else 42f)), 14f, 14f, pFill)
         pFill.style = Paint.Style.STROKE
         pFill.strokeWidth = 2f
         pFill.color = Color.parseColor("#E5E7EB")
-        canvas.drawRoundRect(RectF(qrBoxLeft, footerTop + 18f, rightColRight, footerTop + qrSize + 42f), 14f, 14f, pFill)
+        canvas.drawRoundRect(RectF(qrBoxLeft, footerTop + 18f, rightColRight, footerTop + qrSize + (if (showPayQr) 68f else 42f)), 14f, 14f, pFill)
         pFill.style = Paint.Style.FILL
-        canvas.drawBitmap(vCardQr, qrBoxLeft + 12f, footerTop + 30f, null)
+        canvas.drawBitmap(vCardQr, qrBoxLeft + 12f, footerTop + 28f, null)
+        if (showPayQr) {
+            pText.textAlign = Paint.Align.CENTER
+            pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+            pText.textSize = 16f
+            pText.color = mutedInk
+            canvas.drawText(
+                s.invScanContact,
+                (qrBoxLeft + rightColRight) / 2f,
+                footerTop + qrSize + 52f,
+                pText
+            )
+            pText.textAlign = Paint.Align.LEFT
+        }
 
         // Bottom tagline
         pText.typeface = Typeface.DEFAULT
         pText.textSize = 18f
         pText.color = mutedInk
         pText.textAlign = Paint.Align.CENTER
-        canvas.drawText("Generated offline via ArthFood", width / 2f, estimatedHeight - 20f, pText)
+        canvas.drawText(s.common.invGeneratedOfflineFooter, width / 2f, estimatedHeight - 20f, pText)
 
         return bmp
     }
@@ -481,7 +530,7 @@ object ImageRenderer {
         pText.typeface = Typeface.DEFAULT
         pText.textSize = 20f
         pText.color = Color.WHITE
-        canvas.drawText("Date Range: $dateLabel", tx, 160f, pText)
+        canvas.drawText("${s.common.invDateRangePrefix} $dateLabel", tx, 160f, pText)
 
         var y = 236f
         fun drawMetricCard(label: String, value: String, bg: Int, fg: Int) {
@@ -505,7 +554,7 @@ object ImageRenderer {
             y += 132f
         }
 
-        drawMetricCard("Date Range", dateLabel, Color.WHITE, ink)
+        drawMetricCard(s.common.invDateRangePrefix.trimEnd(':'), dateLabel, Color.WHITE, ink)
         drawMetricCard(
             "${s.totalOrdersLabel} (+ ${summary.freeSampleCount} ${s.invFreeLabel.lowercase()})",
             "${summary.orderCount}",
@@ -569,7 +618,7 @@ object ImageRenderer {
         pText.typeface = Typeface.DEFAULT
         pText.textSize = 20f
         pText.color = Color.WHITE
-        canvas.drawText("Period: $dateLabel", 48f, 158f, pText)
+        canvas.drawText("${s.common.invPeriodPrefix} $dateLabel", 48f, 158f, pText)
 
         var y = 230f
         pFill.color = Color.WHITE
@@ -604,11 +653,11 @@ object ImageRenderer {
         canvas.drawRoundRect(RectF(48f, y, width - 48f, y + 46f), 10f, 10f, pFill)
         pText.color = Color.WHITE
         pText.textSize = 19f
-        canvas.drawText("Item & Pack", 64f, y + 30f, pText)
+        canvas.drawText(s.common.invItemAndPackCol, 64f, y + 30f, pText)
         pText.textAlign = Paint.Align.RIGHT
-        canvas.drawText("Rate/kg", 690f, y + 30f, pText)
-        canvas.drawText("Amount", 880f, y + 30f, pText)
-        canvas.drawText("Status", width - 64f, y + 30f, pText)
+        canvas.drawText(s.common.invRatePerKgCol, 690f, y + 30f, pText)
+        canvas.drawText(s.invColAmount, 880f, y + 30f, pText)
+        canvas.drawText(s.common.invStatusCol, width - 64f, y + 30f, pText)
         pText.textAlign = Paint.Align.LEFT
         y += 54f
 
@@ -633,7 +682,7 @@ object ImageRenderer {
             pText.color = ink
             canvas.drawText(formatMoney(pack.costTotal), 880f, y + 28f, pText)
             pText.color = if (pack.allPaid) basil else Color.parseColor("#B91C1C")
-            canvas.drawText(if (pack.allPaid) "PAID" else "PENDING", width - 64f, y + 28f, pText)
+            canvas.drawText(if (pack.allPaid) s.paid.uppercase() else s.common.pendingLabel.uppercase(), width - 64f, y + 28f, pText)
             pText.textAlign = Paint.Align.LEFT
             y += 52f
         }
@@ -649,7 +698,7 @@ object ImageRenderer {
             pText.textSize = 20f
             payments.take(8).forEach { pay ->
                 pText.color = mutedInk
-                canvas.drawText("${shortDateFmt.format(Date(pay.paymentDate))} • ${pay.mode} ${pay.note}".take(52), 56f, y + 28f, pText)
+                canvas.drawText("${Formatters.formatDate(pay.paymentDate)} • ${pay.mode} ${pay.note}".take(52), 56f, y + 28f, pText)
                 pText.textAlign = Paint.Align.RIGHT
                 pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
                 pText.color = basil
@@ -706,7 +755,7 @@ object ImageRenderer {
         pText.color = saffronSoft
         if (profile.tagline.isNotBlank()) canvas.drawText(profile.tagline, width / 2f, 228f, pText)
         val phoneDisplay = profile.effectiveWhatsApp.ifBlank { profile.phone }
-        if (phoneDisplay.isNotBlank()) canvas.drawText("Order / WhatsApp: $phoneDisplay", width / 2f, 272f, pText)
+        if (phoneDisplay.isNotBlank()) canvas.drawText("${s.common.invOrderWhatsAppPrefix} $phoneDisplay", width / 2f, 272f, pText)
 
         // QR 1: WhatsApp Order QR
         val waMsg = "Hi ${profile.businessName}, I want to place an order!"
@@ -749,6 +798,102 @@ object ImageRenderer {
         return bmp
     }
 
+    fun renderUpiPayCardJpg(
+        context: Context,
+        customerTitle: String,
+        subtitle: String,
+        amount: Double,
+        upiId: String,
+        profile: BusinessProfile,
+        invoiceLang: AppLanguage
+    ): Bitmap {
+        val s = StringsRepo.get(invoiceLang)
+        val width = 1080
+        val height = 1320
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        canvas.drawColor(ivory)
+
+        val pFill = Paint(Paint.ANTI_ALIAS_FLAG)
+        val pText = TextPaint(Paint.ANTI_ALIAS_FLAG)
+
+        pFill.color = basilDark
+        canvas.drawRect(0f, 0f, width.toFloat(), 270f, pFill)
+        pFill.color = saffron
+        canvas.drawRect(0f, 258f, width.toFloat(), 270f, pFill)
+
+        val logo = loadLogoBitmap(context, profile.logoPath)
+        if (logo != null) {
+            pFill.color = Color.WHITE
+            canvas.drawRoundRect(RectF((width - 88f) / 2f, 28f, (width + 88f) / 2f, 116f), 18f, 18f, pFill)
+            canvas.drawBitmap(logo, null, RectF((width - 76f) / 2f, 34f, (width + 76f) / 2f, 110f), null)
+        }
+
+        val bizName = profile.businessName.ifBlank { "ArthFood Kitchen" }
+        pText.textAlign = Paint.Align.CENTER
+        pText.color = Color.WHITE
+        pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        pText.textSize = 40f
+        canvas.drawText(bizName, width / 2f, 174f, pText)
+        pText.typeface = Typeface.DEFAULT
+        pText.textSize = 24f
+        pText.color = saffronSoft
+        canvas.drawText(s.insightsAndKhata.upiPayCardSubtitle, width / 2f, 218f, pText)
+
+        // Amount & Customer Strip
+        pFill.color = basilSoft
+        canvas.drawRoundRect(RectF(80f, 310f, width - 80f, 470f), 24f, 24f, pFill)
+        pFill.style = Paint.Style.STROKE
+        pFill.strokeWidth = 2f
+        pFill.color = basil
+        canvas.drawRoundRect(RectF(80f, 310f, width - 80f, 470f), 24f, 24f, pFill)
+        pFill.style = Paint.Style.FILL
+
+        pText.color = ink
+        pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        pText.textSize = 26f
+        val lineTitle = listOf(customerTitle, subtitle).filter { it.isNotBlank() }.joinToString(" · ")
+        canvas.drawText(lineTitle.take(44), width / 2f, 368f, pText)
+
+        pText.color = basilDark
+        pText.textSize = 48f
+        canvas.drawText(formatMoney(amount), width / 2f, 434f, pText)
+
+        // QR Frame
+        val upiUri = QrCodeGenerator.buildUpiPaymentUri(
+            upiId = upiId,
+            payeeName = bizName,
+            amount = amount,
+            note = subtitle
+        )
+        val qrBmp = QrCodeGenerator.generateQrBitmap(upiUri, 500, basilDark, Color.WHITE)
+        pFill.color = Color.WHITE
+        canvas.drawRoundRect(RectF(190f, 510f, width - 190f, 1140f), 28f, 28f, pFill)
+        pFill.style = Paint.Style.STROKE
+        pFill.strokeWidth = 2.5f
+        pFill.color = borderCol
+        canvas.drawRoundRect(RectF(190f, 510f, width - 190f, 1140f), 28f, 28f, pFill)
+        pFill.style = Paint.Style.FILL
+
+        canvas.drawBitmap(qrBmp, (width - 500f) / 2f, 545f, null)
+        pText.color = basilDark
+        pText.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+        pText.textSize = 26f
+        canvas.drawText(s.insightsAndKhata.scanToPayAmount(formatMoney(amount)), width / 2f, 1094f, pText)
+
+        pText.typeface = Typeface.create(Typeface.MONOSPACE, Typeface.BOLD)
+        pText.textSize = 24f
+        pText.color = ink
+        canvas.drawText("UPI: ${upiId.trim()}", width / 2f, 1198f, pText)
+
+        pText.typeface = Typeface.DEFAULT
+        pText.textSize = 20f
+        pText.color = mutedInk
+        canvas.drawText(s.insightsAndKhata.scanToPayLabel, width / 2f, 1240f, pText)
+        canvas.drawText(s.invPoweredBy, width / 2f, height - 28f, pText)
+        return bmp
+    }
+
     fun saveBitmapToCacheJpg(context: Context, bitmap: Bitmap, fileName: String): File {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val file = File(dir, fileName)
@@ -758,14 +903,31 @@ object ImageRenderer {
         return file
     }
 
+    private fun Context.findActivity(): Activity? {
+        var current: Context? = this
+        while (current is ContextWrapper) {
+            if (current is Activity) return current
+            current = current.baseContext
+        }
+        return null
+    }
+
     fun shareFile(context: Context, file: File, mimeType: String, chooserTitle: String) {
+        require(file.exists() && file.length() > 0L) { "Export file is missing or empty: ${file.name}" }
         val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
         val intent = Intent(Intent.ACTION_SEND).apply {
             type = mimeType
             putExtra(Intent.EXTRA_STREAM, uri)
+            clipData = ClipData.newRawUri(chooserTitle, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         }
-        context.startActivity(Intent.createChooser(intent, chooserTitle))
+        val chooser = Intent.createChooser(intent, chooserTitle).apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            if (context.findActivity() == null) {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+        }
+        context.startActivity(chooser)
     }
 
     fun saveJpgToGallery(context: Context, bitmap: Bitmap, displayName: String): Boolean {
@@ -789,6 +951,8 @@ object ImageRenderer {
                 resolver.update(uri, values, null, null)
             }
             true
+        }.onFailure { err ->
+            Log.e(TAG, "Failed to save JPG '$displayName' to gallery", err)
         }.getOrDefault(false)
     }
 }

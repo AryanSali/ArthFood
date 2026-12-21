@@ -1,6 +1,7 @@
 package com.example.export
 
 import com.example.data.local.CatalogItemEntity
+import com.example.data.local.CustomerPaymentEntity
 import com.example.data.local.OrderEntity
 import com.example.data.local.OrderItemEntity
 import com.example.data.local.OrderWithItemsEntity
@@ -23,10 +24,13 @@ data class BackupPayload(
     val vendors: List<VendorEntity>,
     val catalogItems: List<CatalogItemEntity>,
     val orders: List<OrderWithItemsEntity>,
-    val vendorPayments: List<VendorPaymentEntity>
+    val vendorPayments: List<VendorPaymentEntity>,
+    val customerPayments: List<CustomerPaymentEntity> = emptyList()
 )
 
 object BackupJsonCodec {
+
+    private fun safeDouble(value: Double): Double = if (value.isFinite()) value else 0.0
 
     fun encode(payload: BackupPayload): String {
         val root = JSONObject()
@@ -50,7 +54,7 @@ object BackupJsonCodec {
             put("state", payload.businessProfile.state)
             put("pinCode", payload.businessProfile.pinCode)
             put("upiId", payload.businessProfile.upiId)
-            put("taxPercent", payload.businessProfile.taxPercent)
+            put("taxPercent", safeDouble(payload.businessProfile.taxPercent))
             put("taxLine", payload.businessProfile.taxLine)
             put("thankYouNote", payload.businessProfile.thankYouNote)
             put("qrContactName", payload.businessProfile.qrContactName)
@@ -83,8 +87,8 @@ object BackupJsonCodec {
             catalogArr.put(JSONObject().apply {
                 put("id", c.id)
                 put("name", c.name)
-                put("sellingPricePerKg", c.sellingPricePerKg)
-                put("vendorCostPerKg", c.vendorCostPerKg)
+                put("sellingPricePerKg", safeDouble(c.sellingPricePerKg))
+                put("vendorCostPerKg", safeDouble(c.vendorCostPerKg))
                 put("vendorId", c.vendorId ?: JSONObject.NULL)
                 put("vendorName", c.vendorName)
                 put("stockGrams", c.stockGrams)
@@ -106,15 +110,15 @@ object BackupJsonCodec {
                     put("itemName", li.itemName)
                     put("packGrams", li.packGrams)
                     put("quantity", li.quantity)
-                    put("unitPrice", li.unitPrice)
-                    put("sellingPricePerKg", li.sellingPricePerKg)
-                    put("vendorCostPerKg", li.vendorCostPerKg)
+                    put("unitPrice", safeDouble(li.unitPrice))
+                    put("sellingPricePerKg", safeDouble(li.sellingPricePerKg))
+                    put("vendorCostPerKg", safeDouble(li.vendorCostPerKg))
                     put("vendorId", li.vendorId ?: JSONObject.NULL)
                     put("vendorName", li.vendorName)
                     put("isFreeSample", li.isFreeSample)
                     put("isVendorLinePaid", li.isVendorLinePaid)
-                    put("lineSaleTotal", li.lineSaleTotal)
-                    put("lineCostTotal", li.lineCostTotal)
+                    put("lineSaleTotal", safeDouble(li.lineSaleTotal))
+                    put("lineCostTotal", safeDouble(li.lineCostTotal))
                 })
             }
             ordersArr.put(JSONObject().apply {
@@ -125,15 +129,15 @@ object BackupJsonCodec {
                 put("notes", o.notes)
                 put("status", o.status)
                 put("paymentStatus", o.paymentStatus)
-                put("paidAmount", o.paidAmount)
-                put("deliveryCharge", o.deliveryCharge)
-                put("otherCharge", o.otherCharge)
-                put("discount", o.discount)
-                put("taxPercent", o.taxPercent)
-                put("subtotal", o.subtotal)
-                put("taxAmount", o.taxAmount)
-                put("grandTotal", o.grandTotal)
-                put("totalVendorCost", o.totalVendorCost)
+                put("paidAmount", safeDouble(o.paidAmount))
+                put("deliveryCharge", safeDouble(o.deliveryCharge))
+                put("otherCharge", safeDouble(o.otherCharge))
+                put("discount", safeDouble(o.discount))
+                put("taxPercent", safeDouble(o.taxPercent))
+                put("subtotal", safeDouble(o.subtotal))
+                put("taxAmount", safeDouble(o.taxAmount))
+                put("grandTotal", safeDouble(o.grandTotal))
+                put("totalVendorCost", safeDouble(o.totalVendorCost))
                 put("sentAt", o.sentAt)
                 put("paidAt", o.paidAt)
                 put("createdAt", o.createdAt)
@@ -148,13 +152,28 @@ object BackupJsonCodec {
             paymentsArr.put(JSONObject().apply {
                 put("vendorId", vp.vendorId)
                 put("vendorName", vp.vendorName)
-                put("amount", vp.amount)
+                put("amount", safeDouble(vp.amount))
                 put("paymentDate", vp.paymentDate)
                 put("mode", vp.mode)
                 put("note", vp.note)
             })
         }
         root.put("vendorPayments", paymentsArr)
+
+        val custPayArr = JSONArray()
+        payload.customerPayments.forEach { cp ->
+            custPayArr.put(JSONObject().apply {
+                put("orderId", cp.orderId)
+                put("invoiceNumber", cp.invoiceNumber)
+                put("customerKey", cp.customerKey)
+                put("customerName", cp.customerName)
+                put("amount", safeDouble(cp.amount))
+                put("paymentDate", cp.paymentDate)
+                put("mode", cp.mode)
+                put("note", cp.note)
+            })
+        }
+        root.put("customerPayments", custPayArr)
 
         return root.toString(2)
     }
@@ -324,6 +343,27 @@ object BackupJsonCodec {
             }
         }
 
+        val customerPayments = mutableListOf<CustomerPaymentEntity>()
+        val custPayArr = root.optJSONArray("customerPayments")
+        if (custPayArr != null) {
+            for (i in 0 until custPayArr.length()) {
+                val cp = custPayArr.getJSONObject(i)
+                customerPayments.add(
+                    CustomerPaymentEntity(
+                        id = 0L,
+                        orderId = cp.optLong("orderId", 0L),
+                        invoiceNumber = cp.optString("invoiceNumber", ""),
+                        customerKey = cp.optString("customerKey", ""),
+                        customerName = cp.optString("customerName", ""),
+                        amount = cp.optDouble("amount", 0.0),
+                        paymentDate = cp.optLong("paymentDate", System.currentTimeMillis()),
+                        mode = cp.optString("mode", "UPI"),
+                        note = cp.optString("note", "")
+                    )
+                )
+            }
+        }
+
         return BackupPayload(
             exportedAt = root.optLong("exportedAt", System.currentTimeMillis()),
             appLanguage = AppLanguage.fromCode(root.optString("appLanguage", "en")),
@@ -335,7 +375,8 @@ object BackupJsonCodec {
             vendors = vendors,
             catalogItems = catalog,
             orders = orders,
-            vendorPayments = payments
+            vendorPayments = payments,
+            customerPayments = customerPayments
         )
     }
 }

@@ -16,12 +16,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -42,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.Restore
+import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -57,6 +60,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -87,17 +91,27 @@ import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentStatus
 import com.example.export.ImageRenderer
 import com.example.i18n.AppStrings
+import com.example.ui.components.ArthFoodCard
 import com.example.ui.components.ConfirmDialog
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
+import com.example.ui.components.FieldValidationState
+import com.example.ui.components.FormValidators
+import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.ValidatedTrailingIcon
+import com.example.ui.components.arthFoodAlphaBorder
+import com.example.ui.components.concentricCornerRadius
+import com.example.ui.components.fieldSupportingContent
+import com.example.ui.components.liquidMagneticHover
+import com.example.ui.components.liquidMagneticInnerParallax
+import com.example.ui.components.liquidTactilePress
+import com.example.ui.components.markTouchedOnBlur
+import com.example.ui.components.rememberExistingLogoFile
+import com.example.ui.theme.ArthFoodTheme
 import com.example.ui.theme.Saffron
 import com.example.ui.theme.SaffronLight
 import com.example.util.Formatters
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -122,15 +136,22 @@ fun OnboardingWizard(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val semanticColors = ArthFoodTheme.colors
     var step by remember { mutableIntStateOf(1) }
-    var businessNameErr by remember { mutableStateOf<String?>(null) }
-    var phoneErr by remember { mutableStateOf<String?>(null) }
-    var addressErr by remember { mutableStateOf<String?>(null) }
-    var cityErr by remember { mutableStateOf<String?>(null) }
-    var packErr by remember { mutableStateOf<String?>(null) }
-    var itemNameErr by remember { mutableStateOf<String?>(null) }
-    var itemPriceErr by remember { mutableStateOf<String?>(null) }
+    var businessNameTouched by remember { mutableStateOf(false) }
+    var phoneTouched by remember { mutableStateOf(false) }
+    var waNumberTouched by remember { mutableStateOf(false) }
+    var addressTouched by remember { mutableStateOf(false) }
+    var cityTouched by remember { mutableStateOf(false) }
+    var pinCodeTouched by remember { mutableStateOf(false) }
+    var upiIdTouched by remember { mutableStateOf(false) }
+    var taxTouched by remember { mutableStateOf(false) }
+    var packTouched by remember { mutableStateOf(false) }
+    var itemNameTouched by remember { mutableStateOf(false) }
+    var itemPriceTouched by remember { mutableStateOf(false) }
     var pendingDeleteItem by remember { mutableStateOf<CatalogItem?>(null) }
+    var pendingDeletePackGrams by remember { mutableStateOf<Int?>(null) }
+    var showRemoveLogoConfirm by remember { mutableStateOf(false) }
     var pasteJsonErr by remember { mutableStateOf<String?>(null) }
 
     var businessName by remember(initialProfile) { mutableStateOf(if (initialProfile.businessName == "ArthFood Kitchen") "" else initialProfile.businessName) }
@@ -145,6 +166,8 @@ fun OnboardingWizard(
     var city by remember(initialProfile) { mutableStateOf(initialProfile.city) }
     var stateName by remember(initialProfile) { mutableStateOf(initialProfile.state) }
     var pinCode by remember(initialProfile) { mutableStateOf(initialProfile.pinCode) }
+    var upiId by remember(initialProfile) { mutableStateOf(initialProfile.upiId) }
+    var taxStr by remember(initialProfile) { mutableStateOf(if (initialProfile.taxPercent > 0) initialProfile.taxPercent.toString() else "") }
     var taxLine by remember(initialProfile) { mutableStateOf(initialProfile.taxLine) }
     var thankYou by remember(initialProfile) { mutableStateOf(initialProfile.thankYouNote) }
     var qrContact by remember(initialProfile) { mutableStateOf(initialProfile.qrContactName) }
@@ -161,6 +184,62 @@ fun OnboardingWizard(
     var itemVendorCost by remember { mutableStateOf("") }
     var itemVendorName by remember { mutableStateOf("") }
 
+    val v = strings.validation
+    val businessNameState = FieldValidationState(
+        touched = businessNameTouched,
+        error = FormValidators.validateRequired(businessName, v.businessNameRequired)
+    )
+    val phoneState = FieldValidationState(
+        touched = phoneTouched,
+        error = FormValidators.validatePhone(
+            value = phone,
+            required = true,
+            requiredMessage = v.phoneRequired,
+            invalidMessage = v.phoneInvalid
+        )
+    )
+    val waNumberState = FieldValidationState(
+        touched = waNumberTouched && !waSame,
+        error = if (waSame) null else FormValidators.validatePhone(
+            value = waNumber,
+            required = false,
+            requiredMessage = v.phoneRequired,
+            invalidMessage = v.phoneInvalid
+        )
+    )
+    val addressState = FieldValidationState(
+        touched = addressTouched,
+        error = FormValidators.validateRequired(address, v.addressRequired)
+    )
+    val cityState = FieldValidationState(
+        touched = cityTouched,
+        error = FormValidators.validateRequired(city, v.cityRequired)
+    )
+    val pinCodeState = FieldValidationState(
+        touched = pinCodeTouched,
+        error = FormValidators.validatePinCode(pinCode, v.pinCodeInvalid)
+    )
+    val upiIdState = FieldValidationState(
+        touched = upiIdTouched,
+        error = FormValidators.validateUpiId(upiId, v.upiInvalid)
+    )
+    val taxState = FieldValidationState(
+        touched = taxTouched,
+        error = FormValidators.validateTaxPercent(taxStr, v.taxInvalid)
+    )
+    val packState = FieldValidationState(
+        touched = packTouched,
+        error = FormValidators.validatePositiveInt(newPackGrams, v.positivePackWeightInvalid)
+    )
+    val itemNameState = FieldValidationState(
+        touched = itemNameTouched,
+        error = FormValidators.validateRequired(itemName, v.itemNameRequired)
+    )
+    val itemPriceState = FieldValidationState(
+        touched = itemPriceTouched,
+        error = FormValidators.validatePositiveAmount(itemSellPrice, v.positiveSellPriceInvalid)
+    )
+
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri -> if (uri != null) onPickLogo(uri) }
@@ -170,10 +249,6 @@ fun OnboardingWizard(
     ) { uri -> if (uri != null) onImportBackupUri(uri) }
 
     BackHandler(enabled = step > 1) {
-        businessNameErr = null
-        phoneErr = null
-        addressErr = null
-        cityErr = null
         step--
     }
 
@@ -189,6 +264,8 @@ fun OnboardingWizard(
         city = city.trim(),
         state = stateName.trim(),
         pinCode = pinCode.trim(),
+        upiId = upiId.trim(),
+        taxPercent = taxStr.toDoubleOrNull() ?: 0.0,
         taxLine = taxLine.trim(),
         thankYouNote = thankYou.trim(),
         qrContactName = qrContact.trim()
@@ -198,25 +275,47 @@ fun OnboardingWizard(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
-            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         // Unified Basil Green Header + 4-Segment Progress Bar
-        Surface(color = BasilGreenDark) {
+        Surface(color = semanticColors.headerBg) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .statusBarsPadding()
                     .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Image(
-                        painter = painterResource(id = R.drawable.arthfood_icon_fg),
-                        contentDescription = "ArthFood Logo",
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                    )
+                    val onboardingLogoShape = RoundedCornerShape(10.dp)
+                    val existingHeaderLogo = rememberExistingLogoFile(initialProfile.logoPath)
+                    if (existingHeaderLogo != null) {
+                        AsyncImage(
+                            model = existingHeaderLogo,
+                            contentDescription = strings.businessLogoLabel,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(onboardingLogoShape)
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), onboardingLogoShape),
+                            contentScale = ContentScale.Crop
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(onboardingLogoShape)
+                                .background(Color.White.copy(alpha = 0.16f))
+                                .border(1.dp, Color.White.copy(alpha = 0.28f), onboardingLogoShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Storefront,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(strings.onboardingWelcome, style = MaterialTheme.typography.titleLarge, color = Color.White)
@@ -230,7 +329,12 @@ fun OnboardingWizard(
                             .background(Saffron),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("$step", fontWeight = FontWeight.Bold, color = Color(0xFF1A2419))
+                        Text(
+                            text = "$step",
+                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1A2419)
+                        )
                     }
                 }
                 // 4-Segment Visual Progress Bar
@@ -263,82 +367,82 @@ fun OnboardingWizard(
                 when (step) {
                     1 -> {
                         Text(
-                            text = "Let's set up your business. It takes about 2 minutes and everything stays on this device.",
+                            text = "Set up your kitchen in 4 quick offline steps.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.widthIn(max = 520.dp)
                         )
 
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                                Text("App language (screens and buttons)", style = MaterialTheme.typography.titleSmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    AppLanguage.entries.forEach { lang ->
-                                        val selected = lang == appLanguage
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (selected) BasilGreen else MaterialTheme.colorScheme.surfaceVariant,
-                                            modifier = Modifier.weight(1f).clickable { onAppLanguageChange(lang) }
-                                        ) {
-                                            Text(
-                                                text = lang.nativeLabel,
-                                                color = if (selected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                Text("App Language", style = MaterialTheme.typography.titleSmall)
+                                LiquidSegmentedPillBar(
+                                    items = AppLanguage.entries,
+                                    selectedItem = appLanguage,
+                                    onSelect = onAppLanguageChange,
+                                    labelOf = { it.nativeLabel },
+                                    scrollable = false,
+                                    equalWeight = true,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    activePillColor = MaterialTheme.colorScheme.primary,
+                                    activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                                    minItemHeight = 44.dp,
+                                    itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    textStyle = MaterialTheme.typography.labelLarge
+                                )
 
-                                Text("Invoice language (customer invoice, receipt and reports)", style = MaterialTheme.typography.titleSmall)
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
-                                    AppLanguage.entries.forEach { lang ->
-                                        val selected = lang == invoiceLanguage
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = if (selected) Saffron else MaterialTheme.colorScheme.surfaceVariant,
-                                            modifier = Modifier.weight(1f).clickable { onInvoiceLanguageChange(lang) }
-                                        ) {
-                                            Text(
-                                                text = lang.nativeLabel,
-                                                color = Color(0xFF1A2419),
-                                                fontWeight = FontWeight.SemiBold,
-                                                modifier = Modifier.padding(vertical = 12.dp, horizontal = 8.dp)
-                                            )
-                                        }
-                                    }
-                                }
+                                Text("Invoice Language", style = MaterialTheme.typography.titleSmall)
+                                LiquidSegmentedPillBar(
+                                    items = AppLanguage.entries,
+                                    selectedItem = invoiceLanguage,
+                                    onSelect = onInvoiceLanguageChange,
+                                    labelOf = { it.nativeLabel },
+                                    scrollable = false,
+                                    equalWeight = true,
+                                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    activePillColor = Saffron,
+                                    activeTextColor = Color(0xFF1A2419),
+                                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                                    minItemHeight = 44.dp,
+                                    itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                                    textStyle = MaterialTheme.typography.labelLarge
+                                )
 
                                 Text(
-                                    text = "You can change both later in Manage → Business / Invoice.",
+                                    text = "Editable anytime in Manage.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
 
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = BasilGreenLight),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, BasilGreen.copy(alpha = 0.25f))
+                        ArthFoodCard(
+                            containerColor = semanticColors.successSurface,
+                            border = BorderStroke(1.dp, semanticColors.successBorder)
                         ) {
                             Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Restore, contentDescription = null, tint = BasilGreenDark)
+                                    Icon(Icons.Default.Restore, contentDescription = null, tint = semanticColors.successOnSurface)
                                     Spacer(Modifier.width(8.dp))
-                                    Text("I already have a backup — Restore it", style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
+                                    Text("I already have a backup — Restore it", style = MaterialTheme.typography.titleSmall, color = semanticColors.successOnSurface)
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedButton(
                                         onClick = { jsonFilePicker.launch(arrayOf("application/json", "text/plain", "*/*")) },
-                                        modifier = Modifier.weight(1f).testTag("onboarding_import_json")
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .liquidTactilePress(showTopHighlight = false)
+                                            .testTag("onboarding_import_json")
                                     ) { Text(strings.importBackupFile) }
                                     FilledTonalButton(
                                         onClick = { showPasteRestoreDialog = true },
-                                        modifier = Modifier.weight(1f).testTag("onboarding_paste_json")
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .liquidTactilePress(showTopHighlight = false)
+                                            .testTag("onboarding_paste_json")
                                     ) { Text(strings.pasteBackupJson) }
                                 }
                             }
@@ -346,25 +450,29 @@ fun OnboardingWizard(
                     }
 
                     2 -> {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = businessName,
-                                    onValueChange = { businessName = it; businessNameErr = null },
+                                    onValueChange = { businessName = it },
                                     label = { Text("Business name (English) *") },
-                                    isError = businessNameErr != null,
-                                    supportingText = businessNameErr?.let { err -> { Text(err) } },
+                                    isError = businessNameState.visibleError != null,
+                                    supportingText = fieldSupportingContent(error = businessNameState.visibleError),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = businessNameState.touched && businessNameState.isValid && businessName.isNotBlank()
+                                        )
+                                    },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("onboard_business_name")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { businessNameTouched = true }
+                                        .testTag("onboard_business_name")
                                 )
                                 OutlinedTextField(
                                     value = localBusinessName,
                                     onValueChange = { localBusinessName = it },
-                                    label = { Text("Name in local language (optional)") },
+                                    label = { Text("Local language name (optional)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -379,20 +487,31 @@ fun OnboardingWizard(
                                 OutlinedTextField(
                                     value = ownerName,
                                     onValueChange = { ownerName = it },
-                                    label = { Text("Contact person name") },
+                                    label = { Text("Contact name (optional)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = phone,
-                                    onValueChange = { phone = it; phoneErr = null },
+                                    onValueChange = { phone = it },
                                     label = { Text("Phone number *") },
-                                    placeholder = { Text("e.g. 98765 43210 or +91...") },
-                                    isError = phoneErr != null,
-                                    supportingText = phoneErr?.let { err -> { Text(err) } },
+                                    placeholder = { Text("e.g. 98765 43210") },
+                                    isError = phoneState.visibleError != null,
+                                    supportingText = fieldSupportingContent(
+                                        error = phoneState.visibleError,
+                                        hint = v.phoneHint
+                                    ),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = phoneState.touched && phoneState.isValid && phone.isNotBlank()
+                                        )
+                                    },
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth().testTag("onboard_phone")
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { phoneTouched = true }
+                                        .testTag("onboard_phone")
                                 )
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
@@ -400,7 +519,7 @@ fun OnboardingWizard(
                                 ) {
                                     Checkbox(checked = waSame, onCheckedChange = { waSame = it })
                                     Text(
-                                        "This number is on WhatsApp (show WhatsApp after the number)",
+                                        strings.whatsappSameAsPhone,
                                         style = MaterialTheme.typography.bodySmall
                                     )
                                 }
@@ -409,9 +528,21 @@ fun OnboardingWizard(
                                         value = waNumber,
                                         onValueChange = { waNumber = it },
                                         label = { Text(strings.whatsappNumber) },
+                                        isError = waNumberState.visibleError != null,
+                                        supportingText = fieldSupportingContent(
+                                            error = waNumberState.visibleError,
+                                            hint = v.phoneHint
+                                        ),
+                                        trailingIcon = {
+                                            ValidatedTrailingIcon(
+                                                showSuccess = waNumberState.touched && waNumberState.isValid && waNumber.isNotBlank()
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                                         singleLine = true,
-                                        modifier = Modifier.fillMaxWidth()
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .markTouchedOnBlur { waNumberTouched = true }
                                     )
                                 }
                             }
@@ -419,68 +550,127 @@ fun OnboardingWizard(
                     }
 
                     3 -> {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 OutlinedTextField(
                                     value = address,
-                                    onValueChange = { address = it; addressErr = null },
-                                    label = { Text("Address (building, road, landmark) *") },
-                                    isError = addressErr != null,
-                                    supportingText = addressErr?.let { err -> { Text(err) } },
+                                    onValueChange = { address = it },
+                                    label = { Text("Address *") },
+                                    isError = addressState.visibleError != null,
+                                    supportingText = fieldSupportingContent(error = addressState.visibleError),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = addressState.touched && addressState.isValid && address.isNotBlank()
+                                        )
+                                    },
                                     minLines = 2,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { addressTouched = true }
                                 )
                                 OutlinedTextField(
                                     value = city,
-                                    onValueChange = { city = it; cityErr = null },
-                                    label = { Text("City / area *") },
-                                    isError = cityErr != null,
-                                    supportingText = cityErr?.let { err -> { Text(err) } },
+                                    onValueChange = { city = it },
+                                    label = { Text("City / Area *") },
+                                    isError = cityState.visibleError != null,
+                                    supportingText = fieldSupportingContent(error = cityState.visibleError),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = cityState.touched && cityState.isValid && city.isNotBlank()
+                                        )
+                                    },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { cityTouched = true }
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = stateName,
                                         onValueChange = { stateName = it },
-                                        label = { Text("State") },
+                                        label = { Text("State (optional)") },
                                         singleLine = true,
                                         modifier = Modifier.weight(1.2f)
                                     )
                                     OutlinedTextField(
                                         value = pinCode,
                                         onValueChange = { pinCode = it.filter { c -> c.isDigit() }.take(6) },
-                                        label = { Text("PIN code") },
+                                        label = { Text("PIN code (optional)") },
+                                        isError = pinCodeState.visibleError != null,
+                                        supportingText = fieldSupportingContent(
+                                            error = pinCodeState.visibleError,
+                                            hint = v.pinCodeHint
+                                        ),
+                                        trailingIcon = {
+                                            ValidatedTrailingIcon(
+                                                showSuccess = pinCodeState.touched && pinCodeState.isValid && pinCode.isNotBlank()
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .markTouchedOnBlur { pinCodeTouched = true }
                                     )
                                 }
                                 OutlinedTextField(
+                                    value = upiId,
+                                    onValueChange = { upiId = it },
+                                    label = { Text(strings.upiIdOptional) },
+                                    isError = upiIdState.visibleError != null,
+                                    supportingText = fieldSupportingContent(
+                                        error = upiIdState.visibleError,
+                                        hint = v.upiHint
+                                    ),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = upiIdState.touched && upiIdState.isValid && upiId.isNotBlank()
+                                        )
+                                    },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { upiIdTouched = true }
+                                )
+                                OutlinedTextField(
+                                    value = taxStr,
+                                    onValueChange = { taxStr = it },
+                                    label = { Text(strings.taxPercentOptional) },
+                                    isError = taxState.visibleError != null,
+                                    supportingText = fieldSupportingContent(
+                                        error = taxState.visibleError,
+                                        hint = v.taxHint
+                                    ),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = taxState.touched && taxState.isValid && taxStr.isNotBlank()
+                                        )
+                                    },
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { taxTouched = true }
+                                )
+                                OutlinedTextField(
                                     value = taxLine,
                                     onValueChange = { taxLine = it },
-                                    label = { Text("Tax line (on invoice) (optional)") },
-                                    placeholder = { Text("e.g. No GST charged or GSTIN: ...") },
+                                    label = { Text("Tax / GST line (optional)") },
+                                    placeholder = { Text("e.g. No GST or GSTIN") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = thankYou,
                                     onValueChange = { thankYou = it },
-                                    label = { Text("Thank-you line (optional)") },
-                                    placeholder = { Text("Empty = automatic thank-you line") },
+                                    label = { Text("Thank-you note (optional)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
                                 OutlinedTextField(
                                     value = qrContact,
                                     onValueChange = { qrContact = it },
-                                    label = { Text("Name saved in the phone when the QR is scanned (optional)") },
-                                    placeholder = { Text("Leave empty to use \"Contact name - Business name\"") },
+                                    label = { Text("QR contact name (optional)") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth()
                                 )
@@ -489,22 +679,28 @@ fun OnboardingWizard(
                                     modifier = Modifier.fillMaxWidth(),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    if (initialProfile.logoPath.isNotBlank() && File(initialProfile.logoPath).exists()) {
+                                    val logoShape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp))
+                                    val existingStepLogo = rememberExistingLogoFile(initialProfile.logoPath)
+                                    if (existingStepLogo != null) {
                                         AsyncImage(
-                                            model = File(initialProfile.logoPath),
+                                            model = existingStepLogo,
                                             contentDescription = strings.businessLogoLabel,
-                                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(12.dp)),
+                                            modifier = Modifier
+                                                .size(56.dp)
+                                                .clip(logoShape)
+                                                .border(arthFoodAlphaBorder(), logoShape),
                                             contentScale = ContentScale.Crop
                                         )
                                     } else {
                                         Box(
                                             modifier = Modifier
                                                 .size(56.dp)
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(BasilGreenLight),
+                                                .clip(logoShape)
+                                                .background(semanticColors.successSurface)
+                                                .border(arthFoodAlphaBorder(), logoShape),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Default.Image, contentDescription = null, tint = BasilGreen)
+                                            Icon(Icons.Default.Image, contentDescription = null, tint = semanticColors.successOnSurface)
                                         }
                                     }
                                     Spacer(Modifier.width(12.dp))
@@ -517,7 +713,7 @@ fun OnboardingWizard(
                                                 }
                                             ) { Text(strings.pickLogo) }
                                             if (initialProfile.logoPath.isNotBlank()) {
-                                                TextButton(onClick = onRemoveLogo) { Text(strings.removeLogo) }
+                                                TextButton(onClick = { showRemoveLogoConfirm = true }) { Text(strings.removeLogo) }
                                             }
                                         }
                                     }
@@ -527,15 +723,11 @@ fun OnboardingWizard(
                     }
 
                     4 -> {
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(strings.packSizesGrams, style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Enter weight in grams (e.g. 250, 500, 1000). Pack price = rate per kg × weight. Empty name shows automatically as '250 g', '1 kg'. Saved orders are not affected.",
+                                    "Pack prices auto-calculate from ₹/kg rate.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -549,11 +741,16 @@ fun OnboardingWizard(
                                             onClick = {},
                                             label = { Text(ImageRenderer.formatGrams(grams)) },
                                             trailingIcon = {
-                                                Icon(
-                                                    Icons.Default.Close,
-                                                    contentDescription = "Remove pack",
-                                                    modifier = Modifier.size(16.dp).clickable { onDeletePackSize(grams) }
-                                                )
+                                                if (packSizes.size > 1) {
+                                                    Icon(
+                                                        Icons.Default.Close,
+                                                        contentDescription = "Remove pack",
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(16.dp)
+                                                            .clickable { pendingDeletePackGrams = grams }
+                                                    )
+                                                }
                                             }
                                         )
                                     }
@@ -561,17 +758,24 @@ fun OnboardingWizard(
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                     OutlinedTextField(
                                         value = newPackGrams,
-                                        onValueChange = { newPackGrams = it.filter { c -> c.isDigit() }; packErr = null },
-                                        label = { Text("Grams") },
-                                        isError = packErr != null,
+                                        onValueChange = { newPackGrams = it.filter { c -> c.isDigit() } },
+                                        label = { Text("Grams *") },
+                                        isError = packState.visibleError != null,
+                                        trailingIcon = {
+                                            ValidatedTrailingIcon(
+                                                showSuccess = packState.touched && packState.isValid && newPackGrams.isNotBlank()
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .markTouchedOnBlur { packTouched = true }
                                     )
                                     OutlinedTextField(
                                         value = newPackName,
                                         onValueChange = { newPackName = it },
-                                        label = { Text("Name (optional)") },
+                                        label = { Text(strings.common.customNameOptional) },
                                         singleLine = true,
                                         modifier = Modifier.weight(1.2f)
                                     )
@@ -580,19 +784,21 @@ fun OnboardingWizard(
                                             val g = newPackGrams.toIntOrNull()
                                             if (g != null && g > 0) {
                                                 onAddPackSize(g, newPackName)
-                                                newPackGrams = ""; newPackName = ""; packErr = null
+                                                newPackGrams = ""; newPackName = ""; packTouched = false
                                             } else {
-                                                packErr = "Enter valid grams (> 0)"
+                                                packTouched = true
                                             }
                                         },
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .liquidTactilePress(showTopHighlight = false)
                                     ) {
                                         Icon(Icons.Default.Add, contentDescription = "Add pack size")
                                     }
                                 }
-                                if (packErr != null) {
+                                packState.visibleError?.let { err ->
                                     Text(
-                                        text = packErr!!,
+                                        text = err,
                                         color = MaterialTheme.colorScheme.error,
                                         style = MaterialTheme.typography.labelSmall
                                     )
@@ -600,37 +806,47 @@ fun OnboardingWizard(
                             }
                         }
 
-                        Card(
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
-                        ) {
-                            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text("Your Items", style = MaterialTheme.typography.titleMedium)
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Text(strings.catalogItemsTitle, style = MaterialTheme.typography.titleMedium)
                                 OutlinedTextField(
                                     value = itemName,
-                                    onValueChange = { itemName = it; itemNameErr = null },
-                                    label = { Text(strings.itemName) },
-                                    isError = itemNameErr != null,
-                                    supportingText = itemNameErr?.let { err -> { Text(err) } },
+                                    onValueChange = { itemName = it },
+                                    label = { Text("${strings.itemName} *") },
+                                    isError = itemNameState.visibleError != null,
+                                    supportingText = fieldSupportingContent(error = itemNameState.visibleError),
+                                    trailingIcon = {
+                                        ValidatedTrailingIcon(
+                                            showSuccess = itemNameState.touched && itemNameState.isValid && itemName.isNotBlank()
+                                        )
+                                    },
                                     singleLine = true,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .markTouchedOnBlur { itemNameTouched = true }
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     OutlinedTextField(
                                         value = itemSellPrice,
-                                        onValueChange = { itemSellPrice = it; itemPriceErr = null },
-                                        label = { Text(strings.sellingPricePerKg) },
-                                        isError = itemPriceErr != null,
-                                        supportingText = itemPriceErr?.let { err -> { Text(err) } },
+                                        onValueChange = { itemSellPrice = it },
+                                        label = { Text("${strings.sellingPricePerKg} *") },
+                                        isError = itemPriceState.visibleError != null,
+                                        supportingText = fieldSupportingContent(error = itemPriceState.visibleError),
+                                        trailingIcon = {
+                                            ValidatedTrailingIcon(
+                                                showSuccess = itemPriceState.touched && itemPriceState.isValid && itemSellPrice.isNotBlank()
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         singleLine = true,
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .markTouchedOnBlur { itemPriceTouched = true }
                                     )
                                     OutlinedTextField(
                                         value = itemVendorCost,
                                         onValueChange = { itemVendorCost = it },
-                                        label = { Text(strings.vendorCostPerKg) },
+                                        label = { Text("${strings.vendorCostPerKg} (optional)") },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
@@ -640,7 +856,7 @@ fun OnboardingWizard(
                                     OutlinedTextField(
                                         value = itemVendorName,
                                         onValueChange = { itemVendorName = it },
-                                        label = { Text(strings.vendorNameLabel) },
+                                        label = { Text("${strings.vendorNameLabel} (optional)") },
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
@@ -648,16 +864,9 @@ fun OnboardingWizard(
                                         onClick = {
                                             val sell = itemSellPrice.toDoubleOrNull() ?: 0.0
                                             val cost = itemVendorCost.toDoubleOrNull() ?: 0.0
-                                            var valid = true
-                                            if (itemName.isBlank()) {
-                                                itemNameErr = "Enter item name"
-                                                valid = false
-                                            }
-                                            if (sell <= 0.0) {
-                                                itemPriceErr = "Rate must be > ₹0"
-                                                valid = false
-                                            }
-                                            if (valid) {
+                                            itemNameTouched = true
+                                            itemPriceTouched = true
+                                            if (itemNameState.isValid && itemPriceState.isValid) {
                                                 onSaveCatalogItem(
                                                     CatalogItem(
                                                         name = itemName.trim(),
@@ -667,18 +876,20 @@ fun OnboardingWizard(
                                                     )
                                                 )
                                                 itemName = ""; itemSellPrice = ""; itemVendorCost = ""; itemVendorName = ""
-                                                itemNameErr = null; itemPriceErr = null
+                                                itemNameTouched = false; itemPriceTouched = false
                                             }
                                         },
-                                        modifier = Modifier.height(48.dp)
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .liquidTactilePress(showTopHighlight = true)
                                     ) { Text(strings.addItem) }
                                 }
 
                                 catalogItems.forEach { c ->
                                     Surface(
-                                        shape = RoundedCornerShape(12.dp),
+                                        shape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp)),
                                         color = MaterialTheme.colorScheme.surfaceVariant,
-                                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                        border = arthFoodAlphaBorder(),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Row(
@@ -730,11 +941,14 @@ fun OnboardingWizard(
                                             }
                                         }
                                     },
-                                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .liquidTactilePress(showTopHighlight = false)
                                 ) {
                                     Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Preview sample invoice")
+                                    Text(strings.sampleInvoicePreview)
                                 }
                             }
                         }
@@ -752,43 +966,80 @@ fun OnboardingWizard(
                 if (step > 1) {
                     OutlinedButton(
                         onClick = {
-                            businessNameErr = null; phoneErr = null; addressErr = null; cityErr = null
                             step--
                         },
-                        modifier = Modifier.weight(1f).height(48.dp)
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
                     ) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(
+                            Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = null,
+                            modifier = Modifier
+                                .size(18.dp)
+                                .offset(x = (-1.5).dp)
+                        )
                         Spacer(Modifier.width(6.dp))
                         Text(strings.back)
                     }
+                } else {
+                    Spacer(Modifier.weight(1f))
                 }
                 Button(
                     onClick = {
                         when (step) {
                             1 -> step = 2
                             2 -> {
-                                businessNameErr = if (businessName.isBlank()) "Business name is required" else null
-                                phoneErr = if (phone.isBlank()) "Phone number is required" else null
-                                if (businessNameErr == null && phoneErr == null) step = 3
+                                businessNameTouched = true
+                                phoneTouched = true
+                                if (!waSame && waNumber.isNotBlank()) waNumberTouched = true
+                                if (businessNameState.isValid && phoneState.isValid && waNumberState.isValid) step = 3
                             }
                             3 -> {
-                                addressErr = if (address.isBlank()) "Address is required" else null
-                                cityErr = if (city.isBlank()) "City or area is required" else null
-                                if (addressErr == null && cityErr == null) step = 4
+                                addressTouched = true
+                                cityTouched = true
+                                if (pinCode.isNotBlank()) pinCodeTouched = true
+                                if (upiId.isNotBlank()) upiIdTouched = true
+                                if (taxStr.isNotBlank()) taxTouched = true
+                                if (addressState.isValid &&
+                                    cityState.isValid &&
+                                    pinCodeState.isValid &&
+                                    upiIdState.isValid &&
+                                    taxState.isValid
+                                ) {
+                                    step = 4
+                                }
                             }
                             else -> onComplete(currentDraftProfile())
                         }
                     },
-                    modifier = Modifier.weight(1.5f).height(48.dp).testTag("onboarding_next_button")
+                    modifier = Modifier
+                        .weight(1.5f)
+                        .height(48.dp)
+                        .liquidTactilePress(showTopHighlight = true)
+                        .liquidMagneticHover(enablePressScale = false)
+                        .testTag("onboarding_next_button")
                 ) {
-                    if (step == 4) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Finish and start")
-                    } else {
-                        Text(strings.next)
-                        Spacer(Modifier.width(6.dp))
-                        Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Row(
+                        modifier = Modifier.liquidMagneticInnerParallax(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        if (step == 4) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.finishSetup)
+                        } else {
+                            Text(strings.next)
+                            Spacer(Modifier.width(6.dp))
+                            Icon(
+                                Icons.AutoMirrored.Filled.ArrowForward,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .size(18.dp)
+                                    .offset(x = 1.5.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -807,6 +1058,36 @@ fun OnboardingWizard(
                 pendingDeleteItem = null
             },
             onDismiss = { pendingDeleteItem = null }
+        )
+    }
+
+    pendingDeletePackGrams?.let { grams ->
+        ConfirmDialog(
+            title = "Remove ${ImageRenderer.formatGrams(grams)} pack?",
+            message = "Existing saved orders will still retain this pack size.",
+            confirmLabel = "Remove",
+            dismissLabel = strings.close,
+            isDestructive = true,
+            onConfirm = {
+                onDeletePackSize(grams)
+                pendingDeletePackGrams = null
+            },
+            onDismiss = { pendingDeletePackGrams = null }
+        )
+    }
+
+    if (showRemoveLogoConfirm) {
+        ConfirmDialog(
+            title = "${strings.removeLogo}?",
+            message = "Your business logo will be removed from invoices and receipts.",
+            confirmLabel = strings.removeLogo,
+            dismissLabel = strings.close,
+            isDestructive = true,
+            onConfirm = {
+                onRemoveLogo()
+                showRemoveLogoConfirm = false
+            },
+            onDismiss = { showRemoveLogoConfirm = false }
         )
     }
 
@@ -834,7 +1115,7 @@ fun OnboardingWizard(
                         onRestoreBackupText(pasteJson)
                         showPasteRestoreDialog = false
                     }
-                }) { Text(strings.restoreOrder) }
+                }) { Text(strings.restoreBackup) }
             },
             dismissButton = {
                 TextButton(onClick = { showPasteRestoreDialog = false; pasteJsonErr = null }) { Text(strings.close) }
@@ -847,13 +1128,14 @@ fun OnboardingWizard(
             onDismissRequest = { samplePreviewBitmap = null },
             title = { Text(strings.sampleInvoicePreview) },
             text = {
+                val previewShape = RoundedCornerShape(concentricCornerRadius(20.dp, 8.dp))
                 Image(
                     bitmap = bmp.asImageBitmap(),
                     contentDescription = strings.sampleInvoicePreview,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp)),
+                        .clip(previewShape)
+                        .border(arthFoodAlphaBorder(), previewShape),
                     contentScale = ContentScale.FillWidth
                 )
             },

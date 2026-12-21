@@ -11,6 +11,7 @@ import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppThemeMode
 import com.example.data.model.BusinessProfile
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
@@ -23,6 +24,7 @@ class PreferencesStore(private val context: Context) {
     private object Keys {
         val APP_LANGUAGE = stringPreferencesKey("app_language")
         val INVOICE_LANGUAGE = stringPreferencesKey("invoice_language")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
         val ONBOARDING_COMPLETED = booleanPreferencesKey("onboarding_completed")
 
         val BUSINESS_NAME = stringPreferencesKey("business_name")
@@ -64,6 +66,10 @@ class PreferencesStore(private val context: Context) {
 
     val invoiceLanguage: Flow<AppLanguage> = context.dataStore.data.map {
         AppLanguage.fromCode(it[Keys.INVOICE_LANGUAGE])
+    }
+
+    val themeMode: Flow<AppThemeMode> = context.dataStore.data.map {
+        AppThemeMode.fromKey(it[Keys.THEME_MODE])
     }
 
     val onboardingCompleted: Flow<Boolean> = context.dataStore.data.map {
@@ -108,6 +114,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setInvoiceLanguage(lang: AppLanguage) {
         context.dataStore.edit { it[Keys.INVOICE_LANGUAGE] = lang.code }
+    }
+
+    suspend fun setThemeMode(mode: AppThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.key }
     }
 
     suspend fun setOnboardingCompleted(completed: Boolean) {

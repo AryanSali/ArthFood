@@ -1,14 +1,15 @@
 package com.example.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,20 +42,19 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
@@ -77,11 +77,26 @@ import com.example.data.model.Vendor
 import com.example.data.model.VendorPayableSummary
 import com.example.data.model.VendorPayment
 import com.example.i18n.AppStrings
+import com.example.ui.components.ArthFoodCard
 import com.example.ui.components.ConfirmDialog
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
-import com.example.ui.theme.SaffronLight
+import com.example.ui.components.FieldValidationState
+import com.example.ui.components.FormValidators
+import com.example.ui.components.LiquidCrossfadeIcon
+import com.example.ui.components.LiquidNumberOdometer
+import com.example.ui.components.LiquidOriginMenu
+import com.example.ui.components.LiquidOriginMenuDivider
+import com.example.ui.components.LiquidOriginMenuItem
+import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LocalFloatingBottomBarClearance
+import com.example.ui.components.ValidatedTrailingIcon
+import com.example.ui.components.arthFoodAlphaBorder
+import com.example.ui.components.concentricCornerRadius
+import com.example.ui.components.fieldSupportingContent
+import com.example.ui.components.liquidMagneticHover
+import com.example.ui.components.liquidMagneticInnerParallax
+import com.example.ui.components.liquidTactilePress
+import com.example.ui.components.markTouchedOnBlur
+import com.example.ui.theme.ArthFoodTheme
 import com.example.util.Formatters
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -99,12 +114,14 @@ fun ManageVendorsTab(
     dateRangeBounds: (DateRangePreset, Long, Long) -> Pair<Long, Long>,
     dateRangeLabel: (DateRangePreset, Long, Long) -> String,
     computePayables: (Long, Long) -> List<VendorPayableSummary>,
-    onShareVendorStatement: (VendorPayableSummary, String) -> Unit
+    onShareVendorStatement: (VendorPayableSummary, String) -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     // Vendor directory form
     var vendorName by remember { mutableStateOf("") }
-    var vendorNameErr by remember { mutableStateOf<String?>(null) }
+    var vendorNameTouched by remember { mutableStateOf(false) }
     var vendorPhone by remember { mutableStateOf("") }
+    var vendorPhoneTouched by remember { mutableStateOf(false) }
     var pendingDeleteVendor by remember { mutableStateOf<Vendor?>(null) }
     var showItemMapping by remember { mutableStateOf(true) }
 
@@ -121,7 +138,7 @@ fun ManageVendorsTab(
     // Record Payment modal state
     var payDialogVendor by remember { mutableStateOf<VendorPayableSummary?>(null) }
     var payAmount by remember { mutableStateOf("") }
-    var payAmountErr by remember { mutableStateOf<String?>(null) }
+    var payAmountTouched by remember { mutableStateOf(false) }
     var payMode by remember { mutableStateOf("UPI") }
     var payNote by remember { mutableStateOf("") }
     var payDateMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -142,37 +159,64 @@ fun ManageVendorsTab(
     val totalPayableAll = Formatters.round2(summaries.sumOf { it.totalPayable })
     val totalPaidAll = Formatters.round2(summaries.sumOf { it.totalPaid })
     val totalPendingAll = Formatters.round2(summaries.sumOf { it.balanceDue })
+    val semanticColors = ArthFoodTheme.colors
+    val v = strings.validation
+
+    val vendorNameState = FieldValidationState(
+        touched = vendorNameTouched,
+        error = FormValidators.validateRequired(vendorName, v.vendorNameRequired)
+    )
+    val vendorPhoneState = FieldValidationState(
+        touched = vendorPhoneTouched,
+        error = FormValidators.validatePhone(
+            value = vendorPhone,
+            required = false,
+            requiredMessage = v.phoneRequired,
+            invalidMessage = v.phoneInvalid
+        )
+    )
+    val payAmountState = FieldValidationState(
+        touched = payAmountTouched,
+        error = FormValidators.validatePositiveAmount(payAmount, v.positiveAmountInvalid)
+    )
+
+    val floatingBottomClearance = LocalFloatingBottomBarClearance.current
 
     Column(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
-                .padding(14.dp),
+                .verticalScroll(scrollState)
+                .padding(
+                    start = 16.dp,
+                    top = 16.dp,
+                    end = 16.dp,
+                    bottom = 16.dp + if (summaries.isEmpty()) floatingBottomClearance else 0.dp
+                ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             // Needs Attention Alert Banner
             if (needsAttentionItems.isNotEmpty()) {
                 Surface(
-                    color = SaffronLight,
+                    color = semanticColors.warningSurface,
                     shape = RoundedCornerShape(12.dp),
-                    border = BorderStroke(1.dp, Color(0xFFF59E0B).copy(alpha = 0.5f)),
+                    border = BorderStroke(1.dp, semanticColors.warningBorder),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(modifier = Modifier.padding(12.dp), verticalAlignment = Alignment.Top) {
-                        Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFF92400E), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Default.Warning, contentDescription = null, tint = semanticColors.warningOnSurface, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
                                 strings.needsAttentionTitle,
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF92400E)
+                                color = semanticColors.warningOnSurface
                             )
                             Text(
-                                "Missing vendor or cost ₹/kg on: ${needsAttentionItems.joinToString(", ") { it.name }}",
+                                strings.common.missingVendorOrCostOnItems(needsAttentionItems.joinToString(", ") { it.name }),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF92400E)
+                                color = semanticColors.warningOnSurface
                             )
                         }
                     }
@@ -180,51 +224,76 @@ fun ManageVendorsTab(
             }
 
             // 1. Vendor Directory & Catalog Item Mapping Card
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(strings.addVendor, style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
+            ArthFoodCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(strings.addVendor, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = vendorName,
-                            onValueChange = { vendorName = it; vendorNameErr = null },
-                            label = { Text(strings.vendorNameLabel) },
-                            isError = vendorNameErr != null,
-                            supportingText = vendorNameErr?.let { err -> { Text(err) } },
+                            onValueChange = { vendorName = it },
+                            label = { Text("${strings.vendorNameLabel} *") },
+                            isError = vendorNameState.visibleError != null,
+                            supportingText = fieldSupportingContent(error = vendorNameState.visibleError),
+                            trailingIcon = {
+                                ValidatedTrailingIcon(
+                                    showSuccess = vendorNameState.touched && vendorNameState.isValid && vendorName.isNotBlank()
+                                )
+                            },
                             singleLine = true,
-                            modifier = Modifier.weight(1.2f)
+                            modifier = Modifier
+                                .weight(1.2f)
+                                .markTouchedOnBlur { vendorNameTouched = true }
+                                .testTag("vendor_name_field")
                         )
                         OutlinedTextField(
                             value = vendorPhone,
                             onValueChange = { vendorPhone = it },
-                            label = { Text(strings.phoneNumber) },
+                            label = { Text(strings.customerPhone) },
+                            isError = vendorPhoneState.visibleError != null,
+                            supportingText = fieldSupportingContent(
+                                error = vendorPhoneState.visibleError,
+                                hint = v.phoneHint
+                            ),
+                            trailingIcon = {
+                                ValidatedTrailingIcon(
+                                    showSuccess = vendorPhoneState.touched && vendorPhoneState.isValid && vendorPhone.isNotBlank()
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .markTouchedOnBlur { vendorPhoneTouched = true }
+                                .testTag("vendor_phone_field")
                         )
                     }
                     Button(
                         onClick = {
-                            if (vendorName.isBlank()) {
-                                vendorNameErr = "Enter vendor name"
-                            } else {
+                            vendorNameTouched = true
+                            if (vendorPhone.isNotBlank()) vendorPhoneTouched = true
+                            if (vendorNameState.isValid && vendorPhoneState.isValid) {
                                 onSaveVendor(Vendor(name = vendorName.trim(), phone = vendorPhone.trim()))
                                 vendorName = ""
                                 vendorPhone = ""
-                                vendorNameErr = null
+                                vendorNameTouched = false
+                                vendorPhoneTouched = false
                             }
                         },
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
+                            .liquidTactilePress(showTopHighlight = true)
+                            .liquidMagneticHover(enablePressScale = false)
                             .testTag("add_vendor_btn")
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(strings.addVendor)
+                        Row(
+                            modifier = Modifier.liquidMagneticInnerParallax(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.addVendor)
+                        }
                     }
 
                     if (vendors.isNotEmpty()) {
@@ -248,6 +317,7 @@ fun ManageVendorsTab(
                                             Icons.Default.Close,
                                             contentDescription = "Delete ${v.name}",
                                             modifier = Modifier
+                                                .minimumInteractiveComponentSize()
                                                 .size(16.dp)
                                                 .clickable { pendingDeleteVendor = v }
                                         )
@@ -260,7 +330,8 @@ fun ManageVendorsTab(
                     if (catalogItems.isNotEmpty()) {
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp)),
+                            border = arthFoodAlphaBorder(),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { showItemMapping = !showItemMapping }
@@ -270,13 +341,15 @@ fun ManageVendorsTab(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    "Catalog Item → Default Vendor (${catalogItems.size})",
+                                    strings.common.catalogItemDefaultVendorHeader(catalogItems.size),
                                     style = MaterialTheme.typography.labelLarge,
                                     modifier = Modifier.weight(1f)
                                 )
-                                Icon(
-                                    if (showItemMapping) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = null
+                                LiquidCrossfadeIcon(
+                                    targetIcon = if (showItemMapping) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = LocalContentColor.current,
+                                    iconSize = 22.dp
                                 )
                             }
                         }
@@ -292,37 +365,45 @@ fun ManageVendorsTab(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(item.name, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                             Text(
-                                                "Cost ${Formatters.formatINR(item.vendorCostPerKg)}/kg",
+                                                strings.common.costPerKgShort(Formatters.formatINR(item.vendorCostPerKg)),
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                                                color = if (item.vendorCostPerKg <= 0.0) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                                                color = if (item.vendorCostPerKg <= 0.0) semanticColors.dangerAccentText else MaterialTheme.colorScheme.onSurfaceVariant
                                             )
                                         }
                                         Box {
                                             OutlinedButton(
                                                 onClick = { expanded = true },
-                                                modifier = Modifier.heightIn(min = 44.dp)
+                                                modifier = Modifier
+                                                    .heightIn(min = 48.dp)
+                                                    .liquidTactilePress(showTopHighlight = false)
                                             ) {
                                                 Text(
-                                                    item.vendorName.ifBlank { "Assign Vendor" },
+                                                    item.vendorName.ifBlank { strings.common.assignVendorBtn },
                                                     style = MaterialTheme.typography.labelMedium,
                                                     maxLines = 1
                                                 )
                                                 Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
                                             }
-                                            DropdownMenu(
+                                            LiquidOriginMenu(
                                                 expanded = expanded,
-                                                onDismissRequest = { expanded = false }
+                                                onDismissRequest = { expanded = false },
+                                                preferEndAligned = true
                                             ) {
-                                                DropdownMenuItem(
-                                                    text = { Text("None (Unassigned)") },
+                                                LiquidOriginMenuItem(
+                                                    text = strings.common.unassignedLabel,
+                                                    selected = item.vendorId == null && item.vendorName.isBlank(),
                                                     onClick = {
                                                         onAssignVendorToItem(item.id, null)
                                                         expanded = false
                                                     }
                                                 )
+                                                if (vendors.isNotEmpty()) {
+                                                    LiquidOriginMenuDivider()
+                                                }
                                                 vendors.forEach { v ->
-                                                    DropdownMenuItem(
-                                                        text = { Text(v.name) },
+                                                    LiquidOriginMenuItem(
+                                                        text = v.name,
+                                                        selected = item.vendorId == v.id,
                                                         onClick = {
                                                             onAssignVendorToItem(item.id, v)
                                                             expanded = false
@@ -340,72 +421,75 @@ fun ManageVendorsTab(
             }
 
             // 2. Date Range Selector + Calculate CTA
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-            ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            ArthFoodCard {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Payable Period: $appliedRangeLabel", style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
+                        Text(strings.common.payablePeriodTitle, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
                         OutlinedButton(
                             onClick = { showDateRangePicker = true },
-                            modifier = Modifier.heightIn(min = 40.dp)
+                            modifier = Modifier
+                                .heightIn(min = 48.dp)
+                                .liquidTactilePress(showTopHighlight = false)
                         ) {
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(draftRangeLabel, style = MaterialTheme.typography.labelSmall)
                         }
                     }
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            DateRangePreset.TODAY to strings.today,
-                            DateRangePreset.THIS_WEEK to strings.thisWeek,
-                            DateRangePreset.THIS_MONTH to strings.thisMonth,
-                            DateRangePreset.ALL_TIME to strings.allTime,
-                            DateRangePreset.CUSTOM to strings.customRange
-                        ).forEach { (p, lbl) ->
-                            FilterChip(
-                                selected = draftPreset == p,
-                                onClick = {
-                                    draftPreset = p
-                                    if (p == DateRangePreset.CUSTOM) {
-                                        showDateRangePicker = true
-                                    } else {
-                                        appliedPreset = p
-                                    }
-                                },
-                                label = { Text(lbl) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
+                    val vendorPresets = listOf(
+                        DateRangePreset.TODAY to strings.today,
+                        DateRangePreset.THIS_WEEK to strings.thisWeek,
+                        DateRangePreset.THIS_MONTH to strings.thisMonth,
+                        DateRangePreset.ALL_TIME to strings.allTime,
+                        DateRangePreset.CUSTOM to strings.customRange
+                    )
+                    LiquidSegmentedPillBar(
+                        items = vendorPresets,
+                        selectedItem = vendorPresets.first { it.first == draftPreset },
+                        onSelect = { (p, _) ->
+                            draftPreset = p
+                            if (p == DateRangePreset.CUSTOM) {
+                                showDateRangePicker = true
+                            } else {
+                                appliedPreset = p
+                            }
+                        },
+                        labelOf = { it.second },
+                        scrollable = true,
+                        equalWeight = false,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        activePillColor = MaterialTheme.colorScheme.primary,
+                        activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                        inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                        minItemHeight = 48.dp,
+                        itemPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     FilledTonalButton(
                         onClick = {
                             appliedPreset = draftPreset
                             appliedCustomStart = draftCustomStart
                             appliedCustomEnd = draftCustomEnd
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp).testTag("vendor_calculate_btn")
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
+                            .testTag("vendor_calculate_btn")
                     ) {
-                        Text("Calculate Payables ($draftRangeLabel)")
+                        Text(strings.common.calculatePayablesBtn(draftRangeLabel))
                     }
                 }
             }
 
             // 3. Vendor Ledger Cards
             if (summaries.isEmpty()) {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                ArthFoodCard(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -413,10 +497,10 @@ fun ManageVendorsTab(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(Icons.Default.Storefront, contentDescription = null, tint = BasilGreen, modifier = Modifier.size(40.dp))
-                        Text("No vendors configured yet", style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(40.dp))
+                        Text(strings.common.noVendorsTitle, style = MaterialTheme.typography.titleMedium)
                         Text(
-                            "Add vendors above and map them to your catalog items to track payables automatically.",
+                            strings.common.noVendorsHint,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -431,12 +515,8 @@ fun ManageVendorsTab(
                             it.paymentDate in appliedStartMs..appliedEndMs
                     }
                 }
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-                ) {
-                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                ArthFoodCard {
+                    Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         // Header + Paid / Pending pills
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -453,24 +533,25 @@ fun ManageVendorsTab(
                                     )
                                 }
                             }
-                            Surface(color = BasilGreenLight, shape = RoundedCornerShape(8.dp)) {
+                            val pillRadius = concentricCornerRadius(16.dp, 8.dp)
+                            Surface(color = semanticColors.successSurface, shape = RoundedCornerShape(pillRadius)) {
                                 Text(
                                     "${strings.totalPaidLabel}: ${Formatters.formatINR(summary.totalPaid)}",
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
-                                    color = BasilGreenDark,
+                                    color = semanticColors.successOnSurface,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
                             Surface(
-                                color = if (summary.balanceDue > 0) MaterialTheme.colorScheme.errorContainer else BasilGreenLight,
-                                shape = RoundedCornerShape(8.dp)
+                                color = if (summary.balanceDue > 0) semanticColors.dangerSurface else semanticColors.successSurface,
+                                shape = RoundedCornerShape(pillRadius)
                             ) {
                                 Text(
-                                    "Pending: ${Formatters.formatINR(summary.balanceDue)}",
+                                    strings.common.pendingAmountPill(Formatters.formatINR(summary.balanceDue)),
                                     style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.Bold,
-                                    color = if (summary.balanceDue > 0) MaterialTheme.colorScheme.error else BasilGreenDark,
+                                    color = if (summary.balanceDue > 0) semanticColors.dangerOnSurface else semanticColors.successOnSurface,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
@@ -482,7 +563,7 @@ fun ManageVendorsTab(
                             Text(
                                 "${strings.packWiseSummary} (${Formatters.formatGrams(summary.totalGrams)})",
                                 style = MaterialTheme.typography.labelMedium,
-                                color = BasilGreenDark
+                                color = semanticColors.accentText
                             )
                             summary.packBreakdown.forEach { pack ->
                                 Row(
@@ -508,14 +589,14 @@ fun ManageVendorsTab(
                                         modifier = Modifier.padding(end = 8.dp)
                                     )
                                     Surface(
-                                        color = if (pack.allPaid) BasilGreenLight else SaffronLight,
+                                        color = if (pack.allPaid) semanticColors.successSurface else semanticColors.warningSurface,
                                         shape = RoundedCornerShape(6.dp)
                                     ) {
                                         Text(
                                             if (pack.allPaid) "PAID" else "PENDING",
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = if (pack.allPaid) BasilGreenDark else Color(0xFF92400E),
+                                            color = if (pack.allPaid) semanticColors.successOnSurface else semanticColors.warningOnSurface,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
@@ -525,7 +606,7 @@ fun ManageVendorsTab(
 
                         if (recentVendorPayments.isNotEmpty()) {
                             HorizontalDivider()
-                            Text("Recorded Payments", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(strings.common.recordedPaymentsTitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             recentVendorPayments.take(4).forEach { vp ->
                                 Row(modifier = Modifier.fillMaxWidth()) {
                                     Text(
@@ -538,7 +619,7 @@ fun ManageVendorsTab(
                                         Formatters.formatINR(vp.amount),
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
                                         fontWeight = FontWeight.SemiBold,
-                                        color = BasilGreenDark
+                                        color = semanticColors.accentText
                                     )
                                 }
                             }
@@ -548,7 +629,10 @@ fun ManageVendorsTab(
                         if (summary.hasUnpaidLines) {
                             OutlinedButton(
                                 onClick = { pendingMarkLinesPaidVendor = summary.vendor },
-                                modifier = Modifier.fillMaxWidth().height(48.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .liquidTactilePress(showTopHighlight = false)
                             ) {
                                 Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(6.dp))
@@ -560,10 +644,13 @@ fun ManageVendorsTab(
                                 onClick = {
                                     payDialogVendor = summary
                                     payAmount = if (summary.balanceDue > 0) Formatters.round2(summary.balanceDue).toString() else ""
-                                    payAmountErr = null
+                                    payAmountTouched = false
                                     payDateMs = System.currentTimeMillis()
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .liquidTactilePress(showTopHighlight = false)
                             ) {
                                 Icon(Icons.Default.Payments, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(Modifier.width(4.dp))
@@ -571,11 +658,20 @@ fun ManageVendorsTab(
                             }
                             Button(
                                 onClick = { onShareVendorStatement(summary, appliedRangeLabel) },
-                                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .liquidTactilePress(showTopHighlight = true)
+                                    .liquidMagneticHover(enablePressScale = false)
                             ) {
-                                Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(strings.jpgForThisVendor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Row(
+                                    modifier = Modifier.liquidMagneticInnerParallax(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.jpgForThisVendor, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
                             }
                         }
                     }
@@ -587,42 +683,52 @@ fun ManageVendorsTab(
         if (summaries.isNotEmpty()) {
             Surface(
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 6.dp,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                tonalElevation = 2.dp,
+                shadowElevation = 2.dp
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(
+                                start = 16.dp,
+                                top = 12.dp,
+                                end = 16.dp,
+                                bottom = 12.dp + floatingBottomClearance
+                            ),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                     Column {
                         Text(strings.totalPayable, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(
-                            Formatters.formatINR(totalPayableAll),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold
+                        LiquidNumberOdometer(
+                            formattedText = Formatters.formatINR(totalPayableAll),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface
                         )
                     }
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text(strings.totalPaidLabel, style = MaterialTheme.typography.labelSmall, color = BasilGreenDark)
-                        Text(
-                            Formatters.formatINR(totalPaidAll),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        Text(strings.totalPaidLabel, style = MaterialTheme.typography.labelSmall, color = semanticColors.accentText)
+                        LiquidNumberOdometer(
+                            formattedText = Formatters.formatINR(totalPaidAll),
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = BasilGreenDark
+                            color = semanticColors.accentText
                         )
                     }
                     Column(horizontalAlignment = Alignment.End) {
-                        Text("Pending", style = MaterialTheme.typography.labelSmall, color = if (totalPendingAll > 0) MaterialTheme.colorScheme.error else BasilGreenDark)
-                        Text(
-                            Formatters.formatINR(totalPendingAll),
-                            style = MaterialTheme.typography.titleSmall.copy(fontFeatureSettings = "tnum"),
+                        val pendingColor = if (totalPendingAll > 0) semanticColors.dangerAccentText else semanticColors.accentText
+                        Text(strings.common.pendingLabel, style = MaterialTheme.typography.labelSmall, color = pendingColor)
+                        LiquidNumberOdometer(
+                            formattedText = Formatters.formatINR(totalPendingAll),
+                            style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = if (totalPendingAll > 0) MaterialTheme.colorScheme.error else BasilGreenDark
+                            color = pendingColor
                         )
                     }
+                }
                 }
             }
         }
@@ -631,70 +737,92 @@ fun ManageVendorsTab(
     // Record Payment Dialog with Payment Date Picker
     payDialogVendor?.let { target ->
         AlertDialog(
-            onDismissRequest = { payDialogVendor = null; payAmountErr = null },
+            onDismissRequest = { payDialogVendor = null; payAmountTouched = false },
             title = { Text("${strings.recordPayment}: ${target.vendor.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(
                         value = payAmount,
-                        onValueChange = { payAmount = it; payAmountErr = null },
-                        label = { Text(strings.partialPaidAmount) },
-                        isError = payAmountErr != null,
-                        supportingText = payAmountErr?.let { err -> { Text(err) } },
+                        onValueChange = { payAmount = it },
+                        label = { Text("${strings.partialPaidAmount} *") },
+                        isError = payAmountState.visibleError != null,
+                        supportingText = fieldSupportingContent(error = payAmountState.visibleError),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = payAmountState.touched && payAmountState.isValid && payAmount.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .markTouchedOnBlur { payAmountTouched = true }
+                            .testTag("vendor_pay_amount_field")
                     )
                     OutlinedButton(
                         onClick = { showPayDatePicker = true },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
                     ) {
                         Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("Payment Date: ${Formatters.formatDate(payDateMs)}")
+                        Text(strings.common.paymentDateBtn(Formatters.formatDate(payDateMs)))
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("UPI", "Cash", "Bank").forEach { modeOpt ->
-                            FilterChip(
-                                selected = payMode.equals(modeOpt, ignoreCase = true),
-                                onClick = { payMode = modeOpt },
-                                label = { Text(modeOpt) }
-                            )
-                        }
-                    }
+                    val paymentModes = listOf("UPI", "Cash", "Bank")
+                    LiquidSegmentedPillBar(
+                        items = paymentModes,
+                        selectedItem = paymentModes.firstOrNull { it.equals(payMode, ignoreCase = true) } ?: "UPI",
+                        onSelect = { payMode = it },
+                        labelOf = { it },
+                        scrollable = false,
+                        equalWeight = true,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        activePillColor = MaterialTheme.colorScheme.primary,
+                        activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                        inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                        minItemHeight = 48.dp,
+                        itemPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                     OutlinedTextField(
                         value = payNote,
                         onValueChange = { payNote = it },
-                        label = { Text("Note / Adjustment (optional)") },
+                        label = { Text(strings.common.noteAdjustmentOptional) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val amt = payAmount.toDoubleOrNull()
-                    if (amt == null || amt <= 0.0) {
-                        payAmountErr = "Enter valid payment amount (> ₹0)"
-                    } else {
-                        onRecordPayment(
-                            VendorPayment(
-                                vendorId = target.vendor.id,
-                                vendorName = target.vendor.name,
-                                amount = Formatters.round2(amt),
-                                paymentDate = payDateMs,
-                                mode = payMode.ifBlank { "UPI" },
-                                note = payNote.trim()
+                Button(
+                    onClick = {
+                        val amt = payAmount.toDoubleOrNull()
+                        if (amt == null || amt <= 0.0) {
+                            payAmountTouched = true
+                        } else {
+                            onRecordPayment(
+                                VendorPayment(
+                                    vendorId = target.vendor.id,
+                                    vendorName = target.vendor.name,
+                                    amount = Formatters.round2(amt),
+                                    paymentDate = payDateMs,
+                                    mode = payMode.ifBlank { "UPI" },
+                                    note = payNote.trim()
+                                )
                             )
-                        )
-                        payDialogVendor = null
-                        payAmountErr = null
-                        payNote = ""
-                    }
-                }) { Text(strings.saveChanges) }
+                            payDialogVendor = null
+                            payAmountTouched = false
+                            payNote = ""
+                        }
+                    },
+                    modifier = Modifier.liquidTactilePress(showTopHighlight = true)
+                ) { Text(strings.recordPayment) }
             },
             dismissButton = {
-                TextButton(onClick = { payDialogVendor = null; payAmountErr = null }) { Text(strings.close) }
+                TextButton(onClick = { payDialogVendor = null; payAmountTouched = false }) { Text(strings.cancel) }
             }
         )
     }
@@ -745,11 +873,12 @@ fun ManageVendorsTab(
 
     pendingDeleteVendor?.let { target ->
         ConfirmDialog(
-            title = "Delete Vendor ${target.name}?",
-            message = "Historical saved orders keep their recorded vendor cost and name. Catalog items linked to this vendor can be reassigned.",
-            confirmLabel = "Delete",
+            title = strings.common.deleteVendorTitle(target.name),
+            message = strings.common.deleteVendorMessage,
+            confirmLabel = strings.common.deleteBtn,
             dismissLabel = strings.close,
             isDestructive = true,
+            holdHint = strings.common.holdToConfirmHint,
             onConfirm = {
                 onDeleteVendor(target.id)
                 pendingDeleteVendor = null
@@ -760,9 +889,9 @@ fun ManageVendorsTab(
 
     pendingMarkLinesPaidVendor?.let { target ->
         ConfirmDialog(
-            title = "Mark all ${target.name} order lines PAID?",
-            message = "All active order item lines for ${target.name} in \"$appliedRangeLabel\" will be marked PAID.",
-            confirmLabel = "Mark Paid",
+            title = strings.common.markAllLinesPaidTitle(target.name),
+            message = strings.common.markAllLinesPaidMessage(target.name, appliedRangeLabel),
+            confirmLabel = strings.markPaid,
             dismissLabel = strings.close,
             onConfirm = {
                 onMarkVendorLinesPaid(target, appliedStartMs, appliedEndMs)

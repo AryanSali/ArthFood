@@ -5,13 +5,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -34,7 +37,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.InputChip
@@ -43,6 +45,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +54,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -58,15 +63,28 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppThemeMode
 import com.example.data.model.BusinessProfile
 import com.example.data.model.PackSize
 import com.example.i18n.AppStrings
+import com.example.ui.components.ArthFoodCard
 import com.example.ui.components.ConfirmDialog
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
+import com.example.ui.components.FieldValidationState
+import com.example.ui.components.FormValidators
+import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LocalFloatingBottomBarClearance
+import com.example.ui.components.ValidatedTrailingIcon
+import com.example.ui.components.arthFoodAlphaBorder
+import com.example.ui.components.concentricCornerRadius
+import com.example.ui.components.fieldSupportingContent
+import com.example.ui.components.liquidMagneticHover
+import com.example.ui.components.liquidMagneticInnerParallax
+import com.example.ui.components.liquidTactilePress
+import com.example.ui.components.markTouchedOnBlur
+import com.example.ui.components.rememberExistingLogoFile
+import com.example.ui.theme.ArthFoodTheme
+import com.example.ui.theme.Saffron
 import com.example.util.Formatters
-import java.io.File
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -75,14 +93,17 @@ fun ManageBusinessTab(
     profile: BusinessProfile,
     appLanguage: AppLanguage,
     invoiceLanguage: AppLanguage,
+    themeMode: AppThemeMode,
     packSizes: List<PackSize>,
     onAppLanguageChange: (AppLanguage) -> Unit,
     onInvoiceLanguageChange: (AppLanguage) -> Unit,
+    onThemeModeChange: (AppThemeMode, Offset?) -> Unit,
     onPickLogo: (Uri) -> Unit,
     onRemoveLogo: () -> Unit,
     onSaveProfile: (BusinessProfile) -> Unit,
     onAddOrUpdatePackSize: (grams: Int, customName: String, originalGrams: Int?) -> Unit,
-    onDeletePackSize: (Int) -> Unit
+    onDeletePackSize: (Int) -> Unit,
+    scrollState: ScrollState = rememberScrollState()
 ) {
     var businessName by remember(profile) { mutableStateOf(profile.businessName) }
     var localBusinessName by remember(profile) { mutableStateOf(profile.localBusinessName) }
@@ -100,15 +121,61 @@ fun ManageBusinessTab(
     var taxLine by remember(profile) { mutableStateOf(profile.taxLine) }
     var thankYou by remember(profile) { mutableStateOf(profile.thankYouNote) }
     var qrContact by remember(profile) { mutableStateOf(profile.qrContactName) }
-    var businessNameErr by remember { mutableStateOf<String?>(null) }
-    var phoneErr by remember { mutableStateOf<String?>(null) }
+    var businessNameTouched by remember { mutableStateOf(false) }
+    var phoneTouched by remember { mutableStateOf(false) }
+    var waNumberTouched by remember { mutableStateOf(false) }
+    var pinCodeTouched by remember { mutableStateOf(false) }
+    var upiIdTouched by remember { mutableStateOf(false) }
+    var taxTouched by remember { mutableStateOf(false) }
 
     // Pack Sizes CRUD state
     var editingPackGrams by remember { mutableStateOf<Int?>(null) }
     var packWeightText by remember { mutableStateOf("") }
     var packCustomName by remember { mutableStateOf("") }
-    var packWeightErr by remember { mutableStateOf<String?>(null) }
+    var packWeightTouched by remember { mutableStateOf(false) }
     var pendingDeletePack by remember { mutableStateOf<PackSize?>(null) }
+    var showRemoveLogoConfirm by remember { mutableStateOf(false) }
+    val semanticColors = ArthFoodTheme.colors
+    val v = strings.validation
+
+    val businessNameState = FieldValidationState(
+        touched = businessNameTouched,
+        error = FormValidators.validateRequired(businessName, v.businessNameRequired)
+    )
+    val phoneState = FieldValidationState(
+        touched = phoneTouched,
+        error = FormValidators.validatePhone(
+            value = phone,
+            required = true,
+            requiredMessage = v.phoneRequired,
+            invalidMessage = v.phoneInvalid
+        )
+    )
+    val waNumberState = FieldValidationState(
+        touched = waNumberTouched && !waSame,
+        error = if (waSame) null else FormValidators.validatePhone(
+            value = waNumber,
+            required = false,
+            requiredMessage = v.phoneRequired,
+            invalidMessage = v.phoneInvalid
+        )
+    )
+    val pinCodeState = FieldValidationState(
+        touched = pinCodeTouched,
+        error = FormValidators.validatePinCode(pinCode, v.pinCodeInvalid)
+    )
+    val upiIdState = FieldValidationState(
+        touched = upiIdTouched,
+        error = FormValidators.validateUpiId(upiId, v.upiInvalid)
+    )
+    val taxState = FieldValidationState(
+        touched = taxTouched,
+        error = FormValidators.validateTaxPercent(taxStr, v.taxInvalid)
+    )
+    val packWeightState = FieldValidationState(
+        touched = packWeightTouched,
+        error = FormValidators.validatePositiveInt(packWeightText, v.positivePackWeightInvalid)
+    )
 
     val logoPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
@@ -116,68 +183,100 @@ fun ManageBusinessTab(
 
     Column(
         modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
+            .verticalScroll(scrollState)
+            .padding(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + LocalFloatingBottomBarClearance.current
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // Languages Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(strings.appLanguageLabel, style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = lang == appLanguage,
-                            onClick = { onAppLanguageChange(lang) },
-                            label = { Text(lang.nativeLabel) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
-                    }
-                }
-                Text(strings.invoiceLanguageLabel, style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AppLanguage.entries.forEach { lang ->
-                        FilterChip(
-                            selected = lang == invoiceLanguage,
-                            onClick = { onInvoiceLanguageChange(lang) },
-                            label = { Text(lang.nativeLabel) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
-                    }
-                }
+        ArthFoodCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(strings.appLanguageLabel, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
+                LiquidSegmentedPillBar(
+                    items = AppLanguage.entries,
+                    selectedItem = appLanguage,
+                    onSelect = onAppLanguageChange,
+                    labelOf = { it.nativeLabel },
+                    scrollable = false,
+                    equalWeight = true,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    activePillColor = MaterialTheme.colorScheme.primary,
+                    activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                    minItemHeight = 48.dp,
+                    itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    textStyle = MaterialTheme.typography.labelLarge
+                )
+                Text(strings.invoiceLanguageLabel, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
+                LiquidSegmentedPillBar(
+                    items = AppLanguage.entries,
+                    selectedItem = invoiceLanguage,
+                    onSelect = onInvoiceLanguageChange,
+                    labelOf = { it.nativeLabel },
+                    scrollable = false,
+                    equalWeight = true,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    activePillColor = Saffron,
+                    activeTextColor = Color(0xFF1A2419),
+                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                    minItemHeight = 48.dp,
+                    itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    textStyle = MaterialTheme.typography.labelLarge
+                )
+                Text(strings.themeLabel, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
+                LiquidSegmentedPillBar(
+                    items = AppThemeMode.entries,
+                    selectedItem = themeMode,
+                    onSelect = { mode -> onThemeModeChange(mode, null) },
+                    onSelectWithOrigin = { mode, origin -> onThemeModeChange(mode, origin) },
+                    labelOf = { strings.themeModeName(it) },
+                    testTagOf = { "theme_mode_${it.key}" },
+                    scrollable = false,
+                    equalWeight = true,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant,
+                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    activePillColor = MaterialTheme.colorScheme.primary,
+                    activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                    minItemHeight = 48.dp,
+                    itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
+                    textStyle = MaterialTheme.typography.labelLarge
+                )
             }
         }
 
         // Business & Invoice Settings Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ArthFoodCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (profile.logoPath.isNotBlank() && File(profile.logoPath).exists()) {
+                    val logoShape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp))
+                    val existingLogoFile = rememberExistingLogoFile(profile.logoPath)
+                    if (existingLogoFile != null) {
                         AsyncImage(
-                            model = File(profile.logoPath),
+                            model = existingLogoFile,
                             contentDescription = strings.businessLogoLabel,
                             modifier = Modifier
                                 .size(60.dp)
-                                .clip(RoundedCornerShape(12.dp)),
+                                .clip(logoShape)
+                                .border(arthFoodAlphaBorder(), logoShape),
                             contentScale = ContentScale.Crop
                         )
                     } else {
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(BasilGreenLight),
+                                .clip(logoShape)
+                                .background(semanticColors.successSurface)
+                                .border(arthFoodAlphaBorder(), logoShape),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.Image, contentDescription = null, tint = BasilGreen)
+                            Icon(Icons.Default.Image, contentDescription = null, tint = semanticColors.successOnSurface)
                         }
                     }
                     Spacer(Modifier.width(12.dp))
@@ -192,7 +291,7 @@ fun ManageBusinessTab(
                             ) { Text(strings.pickLogo) }
                             if (profile.logoPath.isNotBlank()) {
                                 TextButton(
-                                    onClick = onRemoveLogo,
+                                    onClick = { showRemoveLogoConfirm = true },
                                     modifier = Modifier.heightIn(min = 48.dp)
                                 ) { Text(strings.removeLogo) }
                             }
@@ -202,17 +301,25 @@ fun ManageBusinessTab(
 
                 OutlinedTextField(
                     value = businessName,
-                    onValueChange = { businessName = it; businessNameErr = null },
-                    label = { Text(strings.businessName) },
-                    isError = businessNameErr != null,
-                    supportingText = businessNameErr?.let { err -> { Text(err) } },
+                    onValueChange = { businessName = it },
+                    label = { Text("${strings.businessName} *") },
+                    isError = businessNameState.visibleError != null,
+                    supportingText = fieldSupportingContent(error = businessNameState.visibleError),
+                    trailingIcon = {
+                        ValidatedTrailingIcon(
+                            showSuccess = businessNameState.touched && businessNameState.isValid && businessName.isNotBlank()
+                        )
+                    },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .markTouchedOnBlur { businessNameTouched = true }
+                        .testTag("manage_business_name")
                 )
                 OutlinedTextField(
                     value = localBusinessName,
                     onValueChange = { localBusinessName = it },
-                    label = { Text("Local Name (Hindi / Marathi, optional)") },
+                    label = { Text(strings.common.localNameOptional) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -232,13 +339,24 @@ fun ManageBusinessTab(
                 )
                 OutlinedTextField(
                     value = phone,
-                    onValueChange = { phone = it; phoneErr = null },
-                    label = { Text(strings.phoneNumber) },
-                    isError = phoneErr != null,
-                    supportingText = phoneErr?.let { err -> { Text(err) } },
+                    onValueChange = { phone = it },
+                    label = { Text("${strings.phoneNumber} *") },
+                    isError = phoneState.visibleError != null,
+                    supportingText = fieldSupportingContent(
+                        error = phoneState.visibleError,
+                        hint = v.phoneHint
+                    ),
+                    trailingIcon = {
+                        ValidatedTrailingIcon(
+                            showSuccess = phoneState.touched && phoneState.isValid && phone.isNotBlank()
+                        )
+                    },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .markTouchedOnBlur { phoneTouched = true }
+                        .testTag("manage_business_phone")
                 )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -255,15 +373,27 @@ fun ManageBusinessTab(
                         value = waNumber,
                         onValueChange = { waNumber = it },
                         label = { Text(strings.whatsappNumber) },
+                        isError = waNumberState.visibleError != null,
+                        supportingText = fieldSupportingContent(
+                            error = waNumberState.visibleError,
+                            hint = v.phoneHint
+                        ),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = waNumberState.touched && waNumberState.isValid && waNumber.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .markTouchedOnBlur { waNumberTouched = true }
                     )
                 }
                 OutlinedTextField(
                     value = address,
                     onValueChange = { address = it },
-                    label = { Text(strings.address) },
+                    label = { Text(strings.common.addressOptional) },
                     minLines = 2,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -271,14 +401,14 @@ fun ManageBusinessTab(
                     OutlinedTextField(
                         value = city,
                         onValueChange = { city = it },
-                        label = { Text("City / Area") },
+                        label = { Text(strings.common.cityAreaOptional) },
                         singleLine = true,
                         modifier = Modifier.weight(1.2f)
                     )
                     OutlinedTextField(
                         value = stateName,
                         onValueChange = { stateName = it },
-                        label = { Text("State") },
+                        label = { Text(strings.common.stateOptional) },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -287,31 +417,70 @@ fun ManageBusinessTab(
                     OutlinedTextField(
                         value = pinCode,
                         onValueChange = { pinCode = it.filter { c -> c.isDigit() }.take(6) },
-                        label = { Text("PIN Code") },
+                        label = { Text(strings.common.pinCodeOptional) },
+                        isError = pinCodeState.visibleError != null,
+                        supportingText = fieldSupportingContent(
+                            error = pinCodeState.visibleError,
+                            hint = v.pinCodeHint
+                        ),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = pinCodeState.touched && pinCodeState.isValid && pinCode.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .markTouchedOnBlur { pinCodeTouched = true }
+                            .testTag("manage_business_pin")
                     )
                     OutlinedTextField(
                         value = taxStr,
                         onValueChange = { taxStr = it },
                         label = { Text(strings.taxPercentOptional) },
+                        isError = taxState.visibleError != null,
+                        supportingText = fieldSupportingContent(
+                            error = taxState.visibleError,
+                            hint = v.taxHint
+                        ),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = taxState.touched && taxState.isValid && taxStr.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .markTouchedOnBlur { taxTouched = true }
+                            .testTag("manage_business_tax")
                     )
                 }
                 OutlinedTextField(
                     value = upiId,
                     onValueChange = { upiId = it },
                     label = { Text(strings.upiIdOptional) },
+                    isError = upiIdState.visibleError != null,
+                    supportingText = fieldSupportingContent(
+                        error = upiIdState.visibleError,
+                        hint = v.upiHint
+                    ),
+                    trailingIcon = {
+                        ValidatedTrailingIcon(
+                            showSuccess = upiIdState.touched && upiIdState.isValid && upiId.isNotBlank()
+                        )
+                    },
                     singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .markTouchedOnBlur { upiIdTouched = true }
+                        .testTag("manage_business_upi")
                 )
                 OutlinedTextField(
                     value = taxLine,
                     onValueChange = { taxLine = it },
-                    label = { Text("Tax Line (on invoice)") },
+                    label = { Text(strings.common.taxLineOptional) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -332,9 +501,20 @@ fun ManageBusinessTab(
 
                 Button(
                     onClick = {
-                        businessNameErr = if (businessName.isBlank()) "Business name is required" else null
-                        phoneErr = if (phone.isBlank()) "Phone number is required" else null
-                        if (businessNameErr == null && phoneErr == null) {
+                        businessNameTouched = true
+                        phoneTouched = true
+                        if (!waSame && waNumber.isNotBlank()) waNumberTouched = true
+                        if (pinCode.isNotBlank()) pinCodeTouched = true
+                        if (upiId.isNotBlank()) upiIdTouched = true
+                        if (taxStr.isNotBlank()) taxTouched = true
+
+                        if (businessNameState.isValid &&
+                            phoneState.isValid &&
+                            waNumberState.isValid &&
+                            pinCodeState.isValid &&
+                            upiIdState.isValid &&
+                            taxState.isValid
+                        ) {
                             onSaveProfile(
                                 profile.copy(
                                     businessName = businessName.trim(),
@@ -360,23 +540,26 @@ fun ManageBusinessTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .liquidTactilePress(showTopHighlight = true)
+                        .liquidMagneticHover(enablePressScale = false)
                         .testTag("save_business_profile_btn")
                 ) {
-                    Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.saveChanges)
+                    Row(
+                        modifier = Modifier.liquidMagneticInnerParallax(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.saveChanges)
+                    }
                 }
             }
         }
 
         // Pack Sizes Management Card (Weight in grams + Optional Name)
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(strings.packSizesGrams, style = MaterialTheme.typography.titleSmall, color = BasilGreenDark)
+        ArthFoodCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(strings.packSizesGrams, style = MaterialTheme.typography.titleSmall, color = semanticColors.accentText)
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -393,7 +576,7 @@ fun ManageBusinessTab(
                                 editingPackGrams = pack.grams
                                 packWeightText = pack.grams.toString()
                                 packCustomName = pack.customName
-                                packWeightErr = null
+                                packWeightTouched = false
                             },
                             label = {
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -407,6 +590,7 @@ fun ManageBusinessTab(
                                         Icons.Default.Close,
                                         contentDescription = "Remove pack",
                                         modifier = Modifier
+                                            .minimumInteractiveComponentSize()
                                             .size(16.dp)
                                             .clickable { pendingDeletePack = pack }
                                     )
@@ -419,19 +603,27 @@ fun ManageBusinessTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = packWeightText,
-                        onValueChange = { packWeightText = it.filter { c -> c.isDigit() }; packWeightErr = null },
-                        label = { Text("Weight (g)") },
-                        isError = packWeightErr != null,
-                        supportingText = packWeightErr?.let { err -> { Text(err) } },
+                        onValueChange = { packWeightText = it.filter { c -> c.isDigit() } },
+                        label = { Text(strings.common.weightGramsRequired) },
+                        isError = packWeightState.visibleError != null,
+                        supportingText = fieldSupportingContent(error = packWeightState.visibleError),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = packWeightState.touched && packWeightState.isValid && packWeightText.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.weight(1f)
+                        modifier = Modifier
+                            .weight(1f)
+                            .markTouchedOnBlur { packWeightTouched = true }
+                            .testTag("manage_pack_weight_field")
                     )
                     OutlinedTextField(
                         value = packCustomName,
                         onValueChange = { packCustomName = it },
-                        label = { Text("Optional Name") },
-                        placeholder = { Text("e.g. Jar, Pouch") },
+                        label = { Text(strings.common.customNameOptional) },
+                        placeholder = { Text(strings.common.packNameExampleHint) },
                         singleLine = true,
                         modifier = Modifier.weight(1.2f)
                     )
@@ -443,25 +635,32 @@ fun ManageBusinessTab(
                                 editingPackGrams = null
                                 packWeightText = ""
                                 packCustomName = ""
-                                packWeightErr = null
+                                packWeightTouched = false
                             },
-                            modifier = Modifier.weight(1f).height(48.dp)
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(48.dp)
+                                .liquidTactilePress(showTopHighlight = false)
                         ) { Text(strings.close) }
                     }
                     FilledTonalButton(
                         onClick = {
                             val g = packWeightText.toIntOrNull()
                             if (g == null || g <= 0) {
-                                packWeightErr = "Enter weight > 0 g"
+                                packWeightTouched = true
                             } else {
                                 onAddOrUpdatePackSize(g, packCustomName.trim(), editingPackGrams)
                                 editingPackGrams = null
                                 packWeightText = ""
                                 packCustomName = ""
-                                packWeightErr = null
+                                packWeightTouched = false
                             }
                         },
-                        modifier = Modifier.weight(1.4f).height(48.dp).testTag("save_pack_size_btn")
+                        modifier = Modifier
+                            .weight(1.4f)
+                            .height(48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
+                            .testTag("save_pack_size_btn")
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
@@ -474,11 +673,12 @@ fun ManageBusinessTab(
 
     pendingDeletePack?.let { target ->
         ConfirmDialog(
-            title = "Remove ${Formatters.formatGrams(target.grams)} pack?",
-            message = "Existing saved orders will still retain this pack size.",
-            confirmLabel = "Remove",
+            title = strings.common.removePackTitle(Formatters.formatGrams(target.grams)),
+            message = strings.common.removePackMessage,
+            confirmLabel = strings.common.removeBtn,
             dismissLabel = strings.close,
             isDestructive = true,
+            holdHint = strings.common.holdToConfirmHint,
             onConfirm = {
                 onDeletePackSize(target.grams)
                 if (editingPackGrams == target.grams) {
@@ -489,6 +689,22 @@ fun ManageBusinessTab(
                 pendingDeletePack = null
             },
             onDismiss = { pendingDeletePack = null }
+        )
+    }
+
+    if (showRemoveLogoConfirm) {
+        ConfirmDialog(
+            title = "${strings.removeLogo}?",
+            message = strings.common.removeLogoMessage,
+            confirmLabel = strings.removeLogo,
+            dismissLabel = strings.close,
+            isDestructive = true,
+            holdHint = strings.common.holdToConfirmHint,
+            onConfirm = {
+                onRemoveLogo()
+                showRemoveLogoConfirm = false
+            },
+            onDismiss = { showRemoveLogoConfirm = false }
         )
     }
 }

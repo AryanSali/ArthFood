@@ -7,6 +7,7 @@ import androidx.room.withTransaction
 import com.example.data.local.ArthFoodDatabase
 import com.example.util.Formatters
 import com.example.data.local.CatalogItemEntity
+import com.example.data.local.CustomerPaymentEntity
 import com.example.data.local.OrderEntity
 import com.example.data.local.OrderItemEntity
 import com.example.data.local.OrderWithItemsEntity
@@ -18,6 +19,7 @@ import com.example.data.model.AppLanguage
 import com.example.data.model.BackupInspectionSummary
 import com.example.data.model.BusinessProfile
 import com.example.data.model.CatalogItem
+import com.example.data.model.CustomerPayment
 import com.example.data.model.CustomerSummary
 import com.example.data.model.OrderLineItem
 import com.example.data.model.OrderRecord
@@ -34,17 +36,16 @@ import com.example.data.model.VendorPayment
 import com.example.export.BackupJsonCodec
 import com.example.export.BackupPayload
 import com.example.export.ExcelXlsxExporter
+import com.example.util.BusinessInsightsHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
+import android.util.Log
 import java.io.File
 import java.io.FileOutputStream
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 import kotlin.math.roundToInt
 
 class ArthFoodRepository(
@@ -57,6 +58,7 @@ class ArthFoodRepository(
     private val catalogDao = db.catalogDao()
     private val orderDao = db.orderDao()
     private val vendorPaymentDao = db.vendorPaymentDao()
+    private val customerPaymentDao = db.customerPaymentDao()
 
     val packSizes: Flow<List<Int>> = packDao.observeAll().map { list -> list.map { it.grams } }
     val packSizeDetails: Flow<List<PackSize>> = packDao.observeAll().map { list ->
@@ -87,6 +89,21 @@ class ArthFoodRepository(
     }
     val vendorPayments: Flow<List<VendorPayment>> = vendorPaymentDao.observeAll().map { list ->
         list.map { VendorPayment(it.id, it.vendorId, it.vendorName, it.amount, it.paymentDate, it.mode, it.note) }
+    }
+    val customerPayments: Flow<List<CustomerPayment>> = customerPaymentDao.observeAll().map { list ->
+        list.map {
+            CustomerPayment(
+                id = it.id,
+                orderId = it.orderId,
+                invoiceNumber = it.invoiceNumber,
+                customerKey = it.customerKey,
+                customerName = it.customerName,
+                amount = it.amount,
+                paymentDate = it.paymentDate,
+                mode = it.mode,
+                note = it.note
+            )
+        }
     }
 
     suspend fun addPackSize(grams: Int, customName: String = "") {
@@ -309,6 +326,50 @@ class ArthFoodRepository(
         tryAutoBackupToConfiguredFolder()
     }
 
+    suspend fun restoreOrderStatusSnapshot(orderId: Long, status: OrderStatus, sentAt: Long) {
+        val stockEnabled = prefs.stockTracking.first()
+        db.withTransaction {
+            val prev = orderDao.getByIdWithItems(orderId) ?: return@withTransaction
+            val oldStatus = OrderStatus.fromKey(prev.order.status)
+
+            if (oldStatus != OrderStatus.CANCELLED && status == OrderStatus.CANCELLED) {
+                prev.items.forEach { item ->
+                    item.catalogItemId?.let { cid ->
+                        if (stockEnabled || (catalogDao.getById(cid)?.trackStock == true)) {
+                            catalogDao.adjustStock(cid, item.packGrams * item.quantity)
+                        }
+                    }
+                }
+            } else if (oldStatus == OrderStatus.CANCELLED && status != OrderStatus.CANCELLED) {
+                prev.items.forEach { item ->
+                    item.catalogItemId?.let { cid ->
+                        if (stockEnabled || (catalogDao.getById(cid)?.trackStock == true)) {
+                            catalogDao.adjustStock(cid, -(item.packGrams * item.quantity))
+                        }
+                    }
+                }
+            }
+            orderDao.updateStatus(orderId, status.key, sentAt, System.currentTimeMillis())
+        }
+        tryAutoBackupToConfiguredFolder()
+    }
+
+    suspend fun restoreOrderPaymentSnapshot(
+        orderId: Long,
+        paymentStatus: PaymentStatus,
+        paidAmount: Double,
+        paidAt: Long
+    ) {
+        orderDao.updatePayment(
+            orderId = orderId,
+            paymentStatus = paymentStatus.key,
+            paidAmount = Formatters.round2(paidAmount),
+            paidAt = paidAt,
+            updatedAt = System.currentTimeMillis()
+        )
+        tryAutoBackupToConfiguredFolder()
+    }
+
     suspend fun markVendorLinesPaid(vendor: Vendor, startMs: Long, endMs: Long) {
         db.withTransaction {
             orderDao.markVendorLinesPaid(vendor.id, vendor.name, startMs, endMs)
@@ -328,6 +389,56 @@ class ArthFoodRepository(
                 note = payment.note
             )
         )
+    }
+
+    suspend fun recordCustomerPayment(
+        orderId: Long,
+        amount: Double,
+        mode: String,
+        note: String,
+        paymentDate: Long = System.currentTimeMillis()
+    ): Boolean {
+        if (amount <= 0.0) return false
+        val updated = db.withTransaction {
+            val withItems = orderDao.getByIdWithItems(orderId) ?: return@withTransaction false
+            val entity = withItems.order
+            val currentPaid = when (PaymentStatus.fromKey(entity.paymentStatus)) {
+                PaymentStatus.PAID -> entity.grandTotal
+                PaymentStatus.UNPAID -> 0.0
+                PaymentStatus.PARTIAL -> entity.paidAmount.coerceIn(0.0, entity.grandTotal)
+            }
+            val appliedAmount = Formatters.round2(amount)
+            val newPaid = Formatters.round2((currentPaid + appliedAmount).coerceIn(0.0, entity.grandTotal))
+            val nextStatus = when {
+                entity.grandTotal <= 0.0 || newPaid >= entity.grandTotal -> PaymentStatus.PAID
+                newPaid > 0.0 -> PaymentStatus.PARTIAL
+                else -> PaymentStatus.UNPAID
+            }
+            val now = System.currentTimeMillis()
+            orderDao.updatePayment(
+                orderId = orderId,
+                paymentStatus = nextStatus.key,
+                paidAmount = newPaid,
+                paidAt = paymentDate.takeIf { it > 0L } ?: now,
+                updatedAt = now
+            )
+            customerPaymentDao.insert(
+                CustomerPaymentEntity(
+                    id = 0L,
+                    orderId = orderId,
+                    invoiceNumber = entity.invoiceNumber,
+                    customerKey = BusinessInsightsHelper.customerKeyFor(entity.customerName, entity.customerPhone),
+                    customerName = entity.customerName.ifBlank { "Walk-in" },
+                    amount = appliedAmount,
+                    paymentDate = paymentDate,
+                    mode = mode.ifBlank { "UPI" },
+                    note = note.trim()
+                )
+            )
+            true
+        }
+        if (updated) tryAutoBackupToConfiguredFolder()
+        return updated
     }
 
     suspend fun deleteVendorPayment(id: Long) = vendorPaymentDao.deleteById(id)
@@ -457,10 +568,7 @@ class ArthFoodRepository(
     fun computeCustomerSummaries(orders: List<OrderRecord>): List<CustomerSummary> {
         return orders
             .filter { it.status != OrderStatus.CANCELLED }
-            .groupBy { o ->
-                val p = o.customerPhone.filter { it.isDigit() }.takeLast(10)
-                if (p.length >= 7) "P:$p" else "N:${o.customerName.trim().lowercase()}"
-            }
+            .groupBy { o -> BusinessInsightsHelper.customerKeyForOrder(o) }
             .map { (key, list) ->
                 val latest = list.maxByOrNull { it.createdAt }!!
                 CustomerSummary(
@@ -593,24 +701,43 @@ class ArthFoodRepository(
                 newVendorsToImport = newVendors,
                 packSizesInBackup = payload.packSizes.size
             )
+        }.onFailure { err ->
+            Log.w("ArthFoodRepository", "Failed to inspect backup JSON", err)
         }
     }
 
-    suspend fun buildBackupJson(): String = withContext(Dispatchers.IO) {
+    suspend fun buildBackupJson(onProgress: (Float) -> Unit = {}): String = withContext(Dispatchers.IO) {
+        val appLang = prefs.appLanguage.first()
+        val invLang = prefs.invoiceLanguage.first()
+        val profile = prefs.businessProfile.first()
+        val locked = prefs.lockedRates.first()
+        val stock = prefs.stockTracking.first()
+        onProgress(0.20f)
+        val packs = packDao.getAllOnce()
+        val vendors = vendorDao.getAllOnce()
+        val catalog = catalogDao.getAllOnce()
+        onProgress(0.48f)
+        val orders = orderDao.getAllWithItemsOnce()
+        val payments = vendorPaymentDao.getAllOnce()
+        val customerPayments = customerPaymentDao.getAllOnce()
+        onProgress(0.72f)
         val payload = BackupPayload(
             exportedAt = System.currentTimeMillis(),
-            appLanguage = prefs.appLanguage.first(),
-            invoiceLanguage = prefs.invoiceLanguage.first(),
-            businessProfile = prefs.businessProfile.first(),
-            lockedRates = prefs.lockedRates.first(),
-            stockTracking = prefs.stockTracking.first(),
-            packSizes = packDao.getAllOnce(),
-            vendors = vendorDao.getAllOnce(),
-            catalogItems = catalogDao.getAllOnce(),
-            orders = orderDao.getAllWithItemsOnce(),
-            vendorPayments = vendorPaymentDao.getAllOnce()
+            appLanguage = appLang,
+            invoiceLanguage = invLang,
+            businessProfile = profile,
+            lockedRates = locked,
+            stockTracking = stock,
+            packSizes = packs,
+            vendors = vendors,
+            catalogItems = catalog,
+            orders = orders,
+            vendorPayments = payments,
+            customerPayments = customerPayments
         )
-        BackupJsonCodec.encode(payload)
+        val encoded = BackupJsonCodec.encode(payload)
+        onProgress(0.88f)
+        encoded
     }
 
     /**
@@ -651,6 +778,7 @@ class ArthFoodRepository(
                 var imported = 0
                 val updatedCatalogMap = catalogDao.getAllOnce().associateBy { it.name.lowercase() }
                 var maxSeq = 0
+                val invoiceToOrderId = orderDao.getAllWithItemsOnce().associate { it.order.invoiceNumber to it.order.id }.toMutableMap()
                 payload.orders.forEach { ow ->
                     val inv = ow.order.invoiceNumber
                     val seqPart = inv.substringAfterLast("-").toIntOrNull() ?: 0
@@ -659,6 +787,7 @@ class ArthFoodRepository(
                     val existing = if (inv.isNotBlank()) orderDao.getByInvoiceNumber(inv) else null
                     if (existing == null) {
                         val newOrderId = orderDao.insertOrder(ow.order.copy(id = 0L))
+                        if (inv.isNotBlank()) invoiceToOrderId[inv] = newOrderId
                         val fixedItems = ow.items.map { li ->
                             li.copy(
                                 id = 0L,
@@ -683,34 +812,54 @@ class ArthFoodRepository(
                         vendorPaymentDao.insert(vp.copy(id = 0L, vendorId = vId))
                     }
                 }
+
+                val existingCustomerPayments = customerPaymentDao.getAllOnce()
+                payload.customerPayments.forEach { cp ->
+                    val dup = existingCustomerPayments.any {
+                        it.paymentDate == cp.paymentDate &&
+                            it.amount == cp.amount &&
+                            it.invoiceNumber.equals(cp.invoiceNumber, ignoreCase = true)
+                    }
+                    if (!dup) {
+                        val resolvedOrderId = invoiceToOrderId[cp.invoiceNumber] ?: cp.orderId
+                        customerPaymentDao.insert(cp.copy(id = 0L, orderId = resolvedOrderId))
+                    }
+                }
                 imported
             }
 
             prefs.setOnboardingCompleted(true)
             importedOrdersCount
+        }.onFailure { err ->
+            Log.e("ArthFoodRepository", "Failed to restore backup JSON", err)
         }
     }
 
-    suspend fun exportBackupToCacheFile(): File = withContext(Dispatchers.IO) {
-        val json = buildBackupJson()
+    suspend fun exportBackupToCacheFile(onProgress: (Float) -> Unit = {}): File = withContext(Dispatchers.IO) {
+        val json = buildBackupJson { p -> onProgress(p * 0.85f) }
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+        val dateStamp = Formatters.formatFileDateStamp()
         val file = File(dir, "ArthFood_Backup_$dateStamp.json")
         FileOutputStream(file).use { it.write(json.toByteArray(Charsets.UTF_8)) }
+        onProgress(0.95f)
         prefs.setLastBackupAt(System.currentTimeMillis())
+        onProgress(1.0f)
         file
     }
 
     suspend fun exportExcelToCacheFile(
         startMs: Long = 0L,
         endMs: Long = Long.MAX_VALUE,
-        dateLabel: String = "All Time"
+        dateLabel: String = "All Time",
+        onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
+        onProgress(0.08f)
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
-        val dateStamp = SimpleDateFormat("yyyy-MM-dd", Locale.ENGLISH).format(Date())
+        val dateStamp = Formatters.formatFileDateStamp()
         val file = File(dir, "ArthFood_Report_$dateStamp.xlsx")
         val allOrders = orderDao.getAllWithItemsOnce().map { it.toDomain() }
         val filteredOrders = allOrders.filter { it.createdAt in startMs..endMs }
+        onProgress(0.18f)
         val profitSummary = computeProfitSummary(allOrders, startMs, endMs, ProfitOrderScope.ALL_ACTIVE)
         val vendorsList = vendorDao.getAllOnce().map { Vendor(it.id, it.name, it.phone, it.notes) }
         val catalogList = catalogDao.getAllOnce().map {
@@ -724,6 +873,7 @@ class ArthFoodRepository(
             VendorPayment(it.id, it.vendorId, it.vendorName, it.amount, it.paymentDate, it.mode, it.note)
         }
         val vendorPayables = computeVendorPayables(vendorsList, catalogList, allOrders, paymentsList, startMs, endMs)
+        onProgress(0.30f)
 
         FileOutputStream(file).use { out ->
             ExcelXlsxExporter.writeWorkbook(
@@ -731,26 +881,36 @@ class ArthFoodRepository(
                 orders = filteredOrders,
                 profitSummary = profitSummary,
                 vendorPayables = vendorPayables,
-                dateRangeLabel = dateLabel
+                dateRangeLabel = dateLabel,
+                onProgress = { sheetPct ->
+                    onProgress(0.30f + sheetPct * 0.70f)
+                }
             )
         }
+        onProgress(1.0f)
         file
     }
 
-    suspend fun tryAutoBackupToConfiguredFolder(): Boolean = withContext(Dispatchers.IO) {
+    suspend fun tryAutoBackupToConfiguredFolder(onProgress: (Float) -> Unit = {}): Boolean = withContext(Dispatchers.IO) {
         val uriStr = prefs.autoBackupFolderUri.first()
         if (uriStr.isBlank()) return@withContext false
+        onProgress(0.12f)
         runCatching {
             val treeUri = Uri.parse(uriStr)
             val dir = DocumentFile.fromTreeUri(context, treeUri) ?: return@withContext false
             val existing = dir.findFile("ArthFood_AutoBackup.json") ?: dir.findFile("arthfood_autobackup.json")
             val target = existing ?: dir.createFile("application/json", "ArthFood_AutoBackup.json") ?: return@withContext false
-            val json = buildBackupJson()
+            onProgress(0.25f)
+            val json = buildBackupJson { p -> onProgress(0.25f + p * 0.55f) }
             context.contentResolver.openOutputStream(target.uri, "wt")?.use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
             }
+            onProgress(0.92f)
             prefs.setLastBackupAt(System.currentTimeMillis())
+            onProgress(1.0f)
             true
+        }.onFailure { err ->
+            Log.e("ArthFoodRepository", "Auto-backup to configured folder failed", err)
         }.getOrDefault(false)
     }
 
@@ -775,6 +935,8 @@ class ArthFoodRepository(
             }
             if (scaled !== decoded) decoded.recycle()
             outFile.absolutePath
+        }.onFailure { err ->
+            Log.e("ArthFoodRepository", "Failed to copy business logo to internal storage", err)
         }.getOrNull()
     }
 

@@ -1,7 +1,12 @@
 package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -20,81 +25,88 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ReceiptLong
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.CalendarMonth
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.HourglassTop
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.LocalShipping
 import androidx.compose.material.icons.filled.PendingActions
-import androidx.compose.material.icons.filled.Receipt
-import androidx.compose.material.icons.filled.ReceiptLong
-import androidx.compose.material.icons.filled.Restore
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Undo
+import androidx.compose.material.icons.filled.SearchOff
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DateRangePicker
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberDateRangePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.data.model.BusinessProfile
 import com.example.data.model.CatalogItem
+import com.example.data.model.DateRangePreset
 import com.example.data.model.OrderFilter
 import com.example.data.model.OrderRecord
 import com.example.data.model.OrderStatus
 import com.example.data.model.PaymentStatus
-import com.example.export.ImageRenderer
+import com.example.data.model.ProfitOrderScope
 import com.example.i18n.AppStrings
+import com.example.ui.ToastTone
+import com.example.ui.components.ArthFoodCard
 import com.example.ui.components.ConfirmDialog
-import com.example.ui.components.PaymentPill
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
-import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.PaymentPaidBg
-import com.example.ui.theme.PaymentPaidFg
-import com.example.ui.theme.PaymentUnpaidBg
-import com.example.ui.theme.PaymentUnpaidFg
-import com.example.ui.theme.SaffronLight
-import com.example.ui.theme.StatusCancelledBg
-import com.example.ui.theme.StatusCancelledFg
-import com.example.ui.theme.StatusDeliveredBg
-import com.example.ui.theme.StatusDeliveredFg
-import com.example.ui.theme.StatusPendingBg
-import com.example.ui.theme.StatusPendingFg
+import com.example.ui.components.DailyPackingSummaryDialog
+import com.example.ui.components.LiquidNumberOdometer
+import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LiquidStaggerMath
+import com.example.ui.components.LocalAppToastDispatcher
+import com.example.ui.components.LocalFloatingBottomBarClearance
+import com.example.ui.components.ProfitTrendChartCard
+import com.example.ui.components.TopSellingItemsCard
+import com.example.ui.components.liquidInitialRowStagger
+import com.example.ui.components.liquidTactilePress
+import com.example.ui.components.rememberPrefersReducedMotion
+import com.example.ui.theme.ArthFoodTheme
 import com.example.util.Formatters
+import com.example.util.OrderPackingHelper
+import kotlinx.coroutines.delay
 
 private data class KpiCardSpec(
     val filter: OrderFilter,
@@ -106,25 +118,44 @@ private data class KpiCardSpec(
     val tag: String
 )
 
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 fun OrdersScreen(
     strings: AppStrings,
     allOrders: List<OrderRecord>,
     filteredOrders: List<OrderRecord>,
     selectedFilter: OrderFilter,
-    searchQuery: String,
     lastBackupAt: Long,
     stockTracking: Boolean,
     catalogItems: List<CatalogItem>,
     onSelectFilter: (OrderFilter) -> Unit,
-    onSearchChange: (String) -> Unit,
     onBackupBannerClick: () -> Unit,
     onLowStockBannerClick: () -> Unit,
     onMarkOrderSent: (Long, Boolean) -> Unit,
     onUpdateStatus: (Long, OrderStatus) -> Unit,
     onUpdatePayment: (Long, PaymentStatus, Double) -> Unit,
     onOpenInvoiceJpg: (OrderRecord, Boolean) -> Unit,
-    onEditOrder: (OrderRecord) -> Unit
+    onEditOrder: (OrderRecord) -> Unit,
+    externalStaggerDone: Boolean = false,
+    onInitialStaggerConsumed: () -> Unit = {},
+    searchQuery: String = "",
+    didYouMeanSuggestion: String? = null,
+    onClearSearch: () -> Unit = {},
+    onApplyDidYouMean: (String) -> Unit = {},
+    onCreateOrderClick: () -> Unit = {},
+    listState: LazyListState = rememberLazyListState(),
+    profile: BusinessProfile = BusinessProfile(),
+    hasAnyOrdersOverall: Boolean = allOrders.isNotEmpty(),
+    dateRangePreset: DateRangePreset = DateRangePreset.ALL_TIME,
+    dateRangeLabel: String = strings.allTime,
+    customStartMillis: Long = System.currentTimeMillis() - 30L * 86_400_000L,
+    customEndMillis: Long = System.currentTimeMillis(),
+    onDateRangePresetChange: (DateRangePreset) -> Unit = {},
+    onCustomDateRangeChange: (Long, Long) -> Unit = { _, _ -> },
+    onDuplicateOrder: (OrderRecord) -> Unit = {},
+    onOpenBusinessTab: () -> Unit = {},
+    dateRangeStartMs: Long = 0L,
+    dateRangeEndMs: Long = Long.MAX_VALUE
 ) {
     val active = remember(allOrders) { allOrders.filter { it.status != OrderStatus.CANCELLED } }
     val inProcessList = remember(active) { active.filter { !it.isSent } }
@@ -138,78 +169,137 @@ fun OrdersScreen(
         else catalogItems.filter { it.stockGrams <= it.lowStockThresholdGrams }
     }
 
-    var pendingCancelOrder by remember { mutableStateOf<OrderRecord?>(null) }
+    var localStaggerConsumed by rememberSaveable { mutableStateOf(false) }
+    val effectiveStaggerDone = externalStaggerDone || localStaggerConsumed
+    var initialStaggerRankById by remember { mutableStateOf<Map<Long, Int>?>(null) }
+    if (initialStaggerRankById == null && filteredOrders.isNotEmpty()) {
+        initialStaggerRankById = if (effectiveStaggerDone) {
+            emptyMap()
+        } else {
+            filteredOrders.take(LiquidStaggerMath.MAX_STAGGER_ITEMS)
+                .mapIndexed { idx, order -> order.id to idx }
+                .toMap()
+        }
+    }
 
-    val kpiCards = listOf(
-        KpiCardSpec(
-            filter = OrderFilter.ALL,
-            title = strings.totalOrdersKpi,
-            count = active.size,
-            icon = Icons.Default.ReceiptLong,
-            bg = MaterialTheme.colorScheme.surface,
-            fg = BasilGreenDark,
-            tag = "filter_card_all"
-        ),
-        KpiCardSpec(
-            filter = OrderFilter.IN_PROCESS,
-            title = strings.inProcessKpi,
-            count = inProcessList.size,
-            icon = Icons.Default.HourglassTop,
-            bg = StatusPendingBg,
-            fg = StatusPendingFg,
-            tag = "filter_card_in_process"
-        ),
-        KpiCardSpec(
-            filter = OrderFilter.DELIVERED,
-            title = strings.orderSentKpi,
-            count = sentList.size,
-            icon = Icons.Default.LocalShipping,
-            bg = StatusDeliveredBg,
-            fg = StatusDeliveredFg,
-            tag = "filter_card_sent"
-        ),
-        KpiCardSpec(
-            filter = OrderFilter.PAID,
-            title = strings.paymentReceivedKpi,
-            count = paidList.size,
-            icon = Icons.Default.CheckCircle,
-            bg = PaymentPaidBg,
-            fg = PaymentPaidFg,
-            tag = "filter_card_paid"
-        ),
-        KpiCardSpec(
-            filter = OrderFilter.SENT_UNPAID,
-            title = strings.sentPaymentPendingKpi,
-            count = sentUnpaidList.size,
-            icon = Icons.Default.PendingActions,
-            bg = PaymentUnpaidBg,
-            fg = PaymentUnpaidFg,
-            tag = "filter_card_sent_unpaid"
-        ),
-        KpiCardSpec(
-            filter = OrderFilter.CANCELLED,
-            title = strings.cancelledOrdersKpi,
-            count = cancelledList.size,
-            icon = Icons.Default.Cancel,
-            bg = StatusCancelledBg,
-            fg = StatusCancelledFg,
-            tag = "filter_card_cancelled"
+    LaunchedEffect(initialStaggerRankById, effectiveStaggerDone) {
+        val captured = initialStaggerRankById
+        if (!effectiveStaggerDone && captured != null) {
+            if (captured.isNotEmpty()) {
+                delay((LiquidStaggerMath.MAX_DELAY_MS + LiquidStaggerMath.ROW_DURATION_MS).toLong())
+            }
+            localStaggerConsumed = true
+            onInitialStaggerConsumed()
+        }
+    }
+
+    var initialFilterSeen by remember { mutableStateOf(selectedFilter) }
+    LaunchedEffect(selectedFilter) {
+        if (selectedFilter != initialFilterSeen && !effectiveStaggerDone) {
+            localStaggerConsumed = true
+            onInitialStaggerConsumed()
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (initialStaggerRankById != null) {
+                localStaggerConsumed = true
+                onInitialStaggerConsumed()
+            }
+        }
+    }
+
+    var pendingCancelOrder by remember { mutableStateOf<OrderRecord?>(null) }
+    var showOrdersDatePicker by remember { mutableStateOf(false) }
+    var showPackingSheet by remember { mutableStateOf(false) }
+    val semanticColors = ArthFoodTheme.colors
+
+    val surfaceColor = MaterialTheme.colorScheme.surface
+    val kpiCards = remember(
+        strings,
+        surfaceColor,
+        semanticColors,
+        active.size,
+        inProcessList.size,
+        sentList.size,
+        paidList.size,
+        sentUnpaidList.size,
+        cancelledList.size
+    ) {
+        listOf(
+            KpiCardSpec(
+                filter = OrderFilter.ALL,
+                title = strings.totalOrdersKpi,
+                count = active.size,
+                icon = Icons.AutoMirrored.Filled.ReceiptLong,
+                bg = surfaceColor,
+                fg = semanticColors.accentText,
+                tag = "filter_card_all"
+            ),
+            KpiCardSpec(
+                filter = OrderFilter.IN_PROCESS,
+                title = strings.inProcessKpi,
+                count = inProcessList.size,
+                icon = Icons.Default.HourglassTop,
+                bg = semanticColors.statusPendingBg,
+                fg = semanticColors.statusPendingFg,
+                tag = "filter_card_in_process"
+            ),
+            KpiCardSpec(
+                filter = OrderFilter.DELIVERED,
+                title = strings.orderSentKpi,
+                count = sentList.size,
+                icon = Icons.Default.LocalShipping,
+                bg = semanticColors.statusDeliveredBg,
+                fg = semanticColors.statusDeliveredFg,
+                tag = "filter_card_sent"
+            ),
+            KpiCardSpec(
+                filter = OrderFilter.PAID,
+                title = strings.paymentReceivedKpi,
+                count = paidList.size,
+                icon = Icons.Default.CheckCircle,
+                bg = semanticColors.paymentPaidBg,
+                fg = semanticColors.paymentPaidFg,
+                tag = "filter_card_paid"
+            ),
+            KpiCardSpec(
+                filter = OrderFilter.SENT_UNPAID,
+                title = strings.sentPaymentPendingKpi,
+                count = sentUnpaidList.size,
+                icon = Icons.Default.PendingActions,
+                bg = semanticColors.paymentUnpaidBg,
+                fg = semanticColors.paymentUnpaidFg,
+                tag = "filter_card_sent_unpaid"
+            ),
+            KpiCardSpec(
+                filter = OrderFilter.CANCELLED,
+                title = strings.cancelledOrdersKpi,
+                count = cancelledList.size,
+                icon = Icons.Default.Cancel,
+                bg = semanticColors.statusCancelledBg,
+                fg = semanticColors.statusCancelledFg,
+                tag = "filter_card_cancelled"
+            )
         )
-    )
+    }
+
+    val floatingBottomClearance = LocalFloatingBottomBarClearance.current
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(14.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .testTag("orders_lazy_column"),
+        contentPadding = PaddingValues(
+            start = 16.dp,
+            top = 16.dp,
+            end = 16.dp,
+            bottom = 16.dp + floatingBottomClearance
+        ),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Subtle instruction caption
-        item {
-            Text(
-                text = strings.ordersInstructionCaption,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
 
         // 6 Interactive KPI Filter Cards (3x2 on mobile, 6x1 on tablet/desktop)
         item {
@@ -261,12 +351,71 @@ fun OrdersScreen(
             }
         }
 
+        // Auto-loading symmetric Insights section directly below the 6 KPI boxes
+        item(key = "orders_insights_section") {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("orders_insights_section")
+            ) {
+                if (maxWidth >= 680.dp) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalAlignment = Alignment.Top
+                    ) {
+                        ProfitTrendChartCard(
+                            orders = allOrders,
+                            startMs = dateRangeStartMs,
+                            endMs = dateRangeEndMs,
+                            preset = dateRangePreset,
+                            scope = ProfitOrderScope.ALL_ACTIVE,
+                            strings = strings,
+                            modifier = Modifier.weight(1f)
+                        )
+                        TopSellingItemsCard(
+                            orders = allOrders,
+                            startMs = dateRangeStartMs,
+                            endMs = dateRangeEndMs,
+                            scope = ProfitOrderScope.ALL_ACTIVE,
+                            strings = strings,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        ProfitTrendChartCard(
+                            orders = allOrders,
+                            startMs = dateRangeStartMs,
+                            endMs = dateRangeEndMs,
+                            preset = dateRangePreset,
+                            scope = ProfitOrderScope.ALL_ACTIVE,
+                            strings = strings
+                        )
+                        TopSellingItemsCard(
+                            orders = allOrders,
+                            startMs = dateRangeStartMs,
+                            endMs = dateRangeEndMs,
+                            scope = ProfitOrderScope.ALL_ACTIVE,
+                            strings = strings
+                        )
+                    }
+                }
+            }
+        }
+
         // Compact Last Backup Status Bar
         item {
             Surface(
                 shape = RoundedCornerShape(12.dp),
-                color = if (lastBackupAt > 0L) BasilGreenLight else SaffronLight,
-                border = BorderStroke(1.dp, if (lastBackupAt > 0L) BasilGreen.copy(alpha = 0.35f) else Color(0xFFF59E0B)),
+                color = if (lastBackupAt > 0L) semanticColors.successSurface else semanticColors.warningSurface,
+                border = BorderStroke(
+                    1.dp,
+                    if (lastBackupAt > 0L) semanticColors.successBorder else semanticColors.warningBorder
+                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
@@ -280,7 +429,7 @@ fun OrdersScreen(
                     Icon(
                         imageVector = Icons.Default.Backup,
                         contentDescription = null,
-                        tint = if (lastBackupAt > 0L) BasilGreenDark else Color(0xFF92400E),
+                        tint = if (lastBackupAt > 0L) semanticColors.successOnSurface else semanticColors.warningOnSurface,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(Modifier.width(8.dp))
@@ -291,7 +440,7 @@ fun OrdersScreen(
                             strings.lastBackupNever
                         },
                         style = MaterialTheme.typography.labelMedium,
-                        color = if (lastBackupAt > 0L) BasilGreenDark else Color(0xFF92400E),
+                        color = if (lastBackupAt > 0L) semanticColors.successOnSurface else semanticColors.warningOnSurface,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.weight(1f)
                     )
@@ -305,8 +454,8 @@ fun OrdersScreen(
                 val names = lowStockItems.joinToString(", ") { it.name }
                 Surface(
                     shape = RoundedCornerShape(12.dp),
-                    color = Color(0xFFFEF2F2),
-                    border = BorderStroke(1.dp, Color(0xFFFCA5A5)),
+                    color = semanticColors.dangerSurface,
+                    border = BorderStroke(1.dp, semanticColors.dangerBorder),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 44.dp)
@@ -320,14 +469,14 @@ fun OrdersScreen(
                         Icon(
                             imageVector = Icons.Default.WarningAmber,
                             contentDescription = null,
-                            tint = Color(0xFFB91C1C),
+                            tint = semanticColors.dangerOnSurface,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = strings.lowStockAlertBanner(names),
                             style = MaterialTheme.typography.labelMedium,
-                            color = Color(0xFF991B1B),
+                            color = semanticColors.dangerOnSurface,
                             fontWeight = FontWeight.SemiBold,
                             modifier = Modifier.weight(1f),
                             maxLines = 2,
@@ -336,7 +485,7 @@ fun OrdersScreen(
                         Icon(
                             imageVector = Icons.Default.Inventory2,
                             contentDescription = null,
-                            tint = Color(0xFFB91C1C),
+                            tint = semanticColors.dangerOnSurface,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -344,86 +493,528 @@ fun OrdersScreen(
             }
         }
 
-        // Search input with clear button
-        item {
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = onSearchChange,
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                trailingIcon = {
-                    if (searchQuery.isNotEmpty()) {
-                        IconButton(
-                            onClick = { onSearchChange("") },
-                            modifier = Modifier.testTag("orders_search_clear")
-                        ) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear search")
+        if (hasAnyOrdersOverall) {
+            item(key = "orders_date_filter_bar") {
+                val datePresets = remember(strings) {
+                    listOf(
+                        DateRangePreset.ALL_TIME to strings.allTime,
+                        DateRangePreset.TODAY to strings.today,
+                        DateRangePreset.THIS_WEEK to strings.thisWeek,
+                        DateRangePreset.THIS_MONTH to strings.thisMonth,
+                        DateRangePreset.CUSTOM to strings.customRange
+                    )
+                }
+                LiquidSegmentedPillBar(
+                    items = datePresets,
+                    selectedItem = datePresets.first { it.first == dateRangePreset },
+                    onSelect = { (preset, _) ->
+                        if (preset == DateRangePreset.CUSTOM) {
+                            showOrdersDatePicker = true
+                        } else {
+                            onDateRangePresetChange(preset)
+                        }
+                    },
+                    labelOf = { it.second },
+                    scrollable = true,
+                    equalWeight = false,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    activePillColor = MaterialTheme.colorScheme.primary,
+                    activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                    minItemHeight = 48.dp,
+                    itemPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("orders_date_filter_bar")
+                )
+            }
+
+            stickyHeader(key = "orders_sticky_filter_bar") {
+                val filteredTotal = remember(filteredOrders) { filteredOrders.sumOf { it.grandTotal } }
+                val hasActiveFilter = selectedFilter != OrderFilter.ALL
+                val hasActiveDateFilter = dateRangePreset != DateRangePreset.ALL_TIME
+                val hasActiveSearch = searchQuery.isNotBlank()
+                val hasPackableOrders = remember(filteredOrders) {
+                    filteredOrders.any { it.status != OrderStatus.CANCELLED }
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(MaterialTheme.colorScheme.background)
+                        .testTag("orders_sticky_filter_bar")
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.ordersSummaryCountTotal(
+                                filteredOrders.size,
+                                Formatters.formatINR(filteredTotal)
+                            ),
+                            style = MaterialTheme.typography.labelLarge.copy(
+                                fontFeatureSettings = "tnum"
+                            ),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("orders_sticky_count_text")
+                        )
+
+                        if (hasPackableOrders) {
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.35f)
+                                ),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .clickable { showPackingSheet = true }
+                                    .testTag("open_packing_list_btn")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Inventory2,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                    Text(
+                                        text = strings.workflow.packingListBtn,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
                         }
                     }
-                },
-                placeholder = { Text(strings.searchOrdersHint) },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth().testTag("orders_search_input")
-            )
+                    if (hasActiveFilter || hasActiveDateFilter || hasActiveSearch) {
+                        FlowRow(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            if (hasActiveDateFilter) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.tertiaryContainer,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.tertiary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onDateRangePresetChange(DateRangePreset.ALL_TIME) }
+                                        .testTag("active_date_filter_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.CalendarMonth,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = "$dateRangeLabel ×",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            if (hasActiveFilter) {
+                                Surface(
+                                    shape = RoundedCornerShape(999.dp),
+                                    color = MaterialTheme.colorScheme.primaryContainer,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.primary.copy(alpha = 0.35f)
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .clickable { onSelectFilter(OrderFilter.ALL) }
+                                        .testTag("active_filter_chip")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = "${strings.orderFilterName(selectedFilter)} ×",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+
+                            TextButton(
+                                onClick = {
+                                    onSelectFilter(OrderFilter.ALL)
+                                    if (hasActiveDateFilter) onDateRangePresetChange(DateRangePreset.ALL_TIME)
+                                    if (hasActiveSearch) onClearSearch()
+                                },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .testTag("clear_orders_filter_btn")
+                            ) {
+                                Text(
+                                    text = strings.clearAllLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+                    )
+                }
+            }
         }
 
-        if (filteredOrders.isEmpty()) {
-            item {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.fillMaxWidth().padding(28.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            Icons.Default.ReceiptLong,
-                            contentDescription = null,
-                            tint = BasilGreen,
-                            modifier = Modifier.size(44.dp)
-                        )
-                        Text(strings.noOrdersYet, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            strings.noOrdersTip,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center
-                        )
+        if (filteredOrders.isEmpty() && hasAnyOrdersOverall) {
+            item(key = "orders_empty_state") {
+                val trimmedQuery = searchQuery.trim()
+                when {
+                    trimmedQuery.isNotEmpty() -> {
+                        ArthFoodCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("orders_empty_search_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.SearchOff,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = strings.noOrdersMatchingQuery(trimmedQuery),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                if (!didYouMeanSuggestion.isNullOrBlank()) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = MaterialTheme.colorScheme.secondaryContainer,
+                                        border = BorderStroke(
+                                            1.dp,
+                                            MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)
+                                        ),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(999.dp))
+                                            .clickable { onApplyDidYouMean(didYouMeanSuggestion) }
+                                            .testTag("orders_did_you_mean_chip")
+                                    ) {
+                                        Text(
+                                            text = strings.didYouMeanLabel(didYouMeanSuggestion),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                                        )
+                                    }
+                                }
+                                OutlinedButton(
+                                    onClick = onClearSearch,
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .liquidTactilePress()
+                                        .testTag("orders_empty_clear_search_btn")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.clearSearchLabel, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    dateRangePreset != DateRangePreset.ALL_TIME && allOrders.isEmpty() -> {
+                        ArthFoodCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("orders_empty_date_range_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.Default.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = strings.workflow.noOrdersInDateRange(dateRangeLabel),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = strings.noOrdersInFilterTip,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.widthIn(max = 520.dp)
+                                )
+                                Button(
+                                    onClick = { onDateRangePresetChange(DateRangePreset.ALL_TIME) },
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .heightIn(min = 48.dp)
+                                        .liquidTactilePress()
+                                        .testTag("empty_show_all_dates_btn")
+                                ) {
+                                    Text(strings.workflow.showAllDatesBtn, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    selectedFilter != OrderFilter.ALL -> {
+                        ArthFoodCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("orders_empty_filter_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = strings.noOrdersInFilter(strings.orderFilterName(selectedFilter)),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = strings.noOrdersInFilterTip,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.widthIn(max = 520.dp)
+                                )
+                                Button(
+                                    onClick = { onSelectFilter(OrderFilter.ALL) },
+                                    modifier = Modifier
+                                        .padding(top = 4.dp)
+                                        .heightIn(min = 48.dp)
+                                        .liquidTactilePress()
+                                        .testTag("empty_show_all_orders_btn")
+                                ) {
+                                    Text(strings.showAllOrdersBtn, fontWeight = FontWeight.SemiBold)
+                                }
+                            }
+                        }
+                    }
+
+                    else -> {
+                        ArthFoodCard(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("orders_empty_cancelled_only_state")
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().padding(28.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Filled.ReceiptLong,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(44.dp)
+                                )
+                                Text(
+                                    text = strings.noOrdersInFilter(strings.totalOrdersKpi),
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Center
+                                )
+                                Text(
+                                    text = strings.noOrdersInFilterTip,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.widthIn(max = 520.dp)
+                                )
+                                FlowRow(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = { onSelectFilter(OrderFilter.CANCELLED) },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .liquidTactilePress()
+                                            .testTag("empty_view_cancelled_btn")
+                                    ) {
+                                        Text(strings.cancelledOrdersKpi, fontWeight = FontWeight.SemiBold)
+                                    }
+                                    Button(
+                                        onClick = onCreateOrderClick,
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .liquidTactilePress()
+                                            .testTag("empty_create_first_order_btn")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Add,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(strings.createFirstOrderCta, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         } else {
             items(filteredOrders, key = { it.id }) { order ->
-                OrderCard(
-                    order = order,
-                    strings = strings,
-                    onMarkOrderSent = { sent -> onMarkOrderSent(order.id, sent) },
-                    onUpdateStatus = { st ->
-                        if (st == OrderStatus.CANCELLED) {
-                            pendingCancelOrder = order
-                        } else {
-                            onUpdateStatus(order.id, st)
-                        }
-                    },
-                    onUpdatePayment = { ps, amt -> onUpdatePayment(order.id, ps, amt) },
-                    onOpenInvoiceJpg = { isReceipt -> onOpenInvoiceJpg(order, isReceipt) },
-                    onEdit = { onEditOrder(order) }
-                )
+                val staggerRank = initialStaggerRankById?.get(order.id)
+                Box(
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = tween(durationMillis = 180),
+                        placementSpec = spring(stiffness = 440f, dampingRatio = 0.88f),
+                        fadeOutSpec = tween(durationMillis = 160)
+                    )
+                ) {
+                    Box(
+                        modifier = Modifier.liquidInitialRowStagger(
+                            shouldStagger = !effectiveStaggerDone && staggerRank != null,
+                            staggerIndex = staggerRank ?: -1
+                        )
+                    ) {
+                        OrderCard(
+                            order = order,
+                            strings = strings,
+                            onMarkOrderSent = { sent -> onMarkOrderSent(order.id, sent) },
+                            onUpdateStatus = { st ->
+                                if (st == OrderStatus.CANCELLED) {
+                                    pendingCancelOrder = order
+                                } else {
+                                    onUpdateStatus(order.id, st)
+                                }
+                            },
+                            onUpdatePayment = { ps, amt -> onUpdatePayment(order.id, ps, amt) },
+                            onOpenInvoiceJpg = { isReceipt -> onOpenInvoiceJpg(order, isReceipt) },
+                            onEdit = { onEditOrder(order) },
+                            profile = profile,
+                            onDuplicate = { onDuplicateOrder(order) },
+                            onOpenBusinessTab = onOpenBusinessTab
+                        )
+                    }
+                }
             }
         }
+    }
+
+    if (showOrdersDatePicker) {
+        val pickerState = rememberDateRangePickerState(
+            initialSelectedStartDateMillis = customStartMillis,
+            initialSelectedEndDateMillis = customEndMillis
+        )
+        DatePickerDialog(
+            onDismissRequest = { showOrdersDatePicker = false },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val start = pickerState.selectedStartDateMillis ?: customStartMillis
+                        val end = pickerState.selectedEndDateMillis ?: start
+                        onCustomDateRangeChange(start, end)
+                        showOrdersDatePicker = false
+                    },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.saveChanges) }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showOrdersDatePicker = false },
+                    modifier = Modifier.heightIn(min = 48.dp)
+                ) { Text(strings.close) }
+            }
+        ) {
+            DateRangePicker(state = pickerState)
+        }
+    }
+
+    if (showPackingSheet) {
+        DailyPackingSummaryDialog(
+            orders = filteredOrders,
+            profile = profile,
+            dateRangeLabel = dateRangeLabel,
+            strings = strings,
+            onDismiss = { showPackingSheet = false }
+        )
     }
 
     pendingCancelOrder?.let { target ->
         ConfirmDialog(
             title = "${strings.cancelOrder}: ${target.invoiceNumber}?",
-            message = "Cancelled orders are excluded from sales, profit, and vendor payables until restored.",
-            confirmLabel = strings.cancelOrder,
-            dismissLabel = strings.close,
+            message = strings.common.cancelOrderConfirmMessage,
+            confirmLabel = strings.holdToCancelOrder,
+            dismissLabel = strings.keepOrder,
             isDestructive = true,
+            holdHint = strings.common.holdToConfirmHint,
             onConfirm = {
                 onUpdateStatus(target.id, OrderStatus.CANCELLED)
                 pendingCancelOrder = null
@@ -440,465 +1031,62 @@ private fun DashboardKpiCard(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val cardColor = if (selected) lerp(spec.bg, spec.fg, 0.10f) else spec.bg
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = spec.bg,
+        color = cardColor,
         border = BorderStroke(
             width = if (selected) 2.dp else 1.dp,
-            color = if (selected) spec.fg else spec.fg.copy(alpha = 0.22f)
+            color = if (selected) spec.fg else spec.fg.copy(alpha = 0.16f)
         ),
-        shadowElevation = if (selected) 3.dp else 0.dp,
         modifier = modifier
-            .heightIn(min = 74.dp)
+            .heightIn(min = 72.dp)
             .clickable { onClick() }
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                Icon(
-                    imageVector = spec.icon,
-                    contentDescription = null,
-                    tint = spec.fg,
-                    modifier = Modifier.size(14.dp)
-                )
-                Text(
-                    text = spec.title,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = spec.fg,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-            Text(
-                text = "${spec.count}",
-                style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold,
-                color = spec.fg
-            )
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OrderCard(
-    order: OrderRecord,
-    strings: AppStrings,
-    onMarkOrderSent: (Boolean) -> Unit,
-    onUpdateStatus: (OrderStatus) -> Unit,
-    onUpdatePayment: (PaymentStatus, Double) -> Unit,
-    onOpenInvoiceJpg: (Boolean) -> Unit,
-    onEdit: () -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-    var partialAmountText by remember(order.paidAmount) {
-        mutableStateOf(if (order.paidAmount > 0) Formatters.round2(order.paidAmount).toString() else "")
-    }
-    var partialAmountErr by remember { mutableStateOf<String?>(null) }
-
-    val isCancelled = order.status == OrderStatus.CANCELLED
-    val isPaid = order.paymentStatus == PaymentStatus.PAID
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("order_card_${order.invoiceNumber}")
-    ) {
-        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            // Top Row: Monospace #OrderID pill + Customer Name + Soft Status Pills
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = BasilGreenLight,
-                    border = BorderStroke(1.dp, BasilGreen.copy(alpha = 0.25f))
-                ) {
-                    Text(
-                        text = "#${order.invoiceNumber}",
-                        fontFamily = JetBrainsMonoFontFamily,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = BasilGreenDark,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                    )
-                }
-
-                Text(
-                    text = order.customerName.ifBlank { "Walk-in Customer" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-
-                if (isCancelled) {
-                    SoftPill(
-                        label = strings.cancelled.uppercase(),
-                        bg = StatusCancelledBg,
-                        fg = StatusCancelledFg
-                    )
-                } else {
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        SoftPill(
-                            label = if (order.isSent) strings.statusSentPill else strings.statusNotSentPill,
-                            bg = if (order.isSent) StatusDeliveredBg else StatusPendingBg,
-                            fg = if (order.isSent) StatusDeliveredFg else StatusPendingFg
-                        )
-                        PaymentPill(order.paymentStatus, strings.paymentName(order.paymentStatus))
-                    }
-                }
-            }
-
-            // Middle metadata: <DD MMM YYYY> · <item count> item(s) (<total packs> packs) on left, bold Grand Total on right
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "${Formatters.formatDate(order.createdAt)} · ${order.items.size} item(s) (${order.totalPacks} packs)",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    if (order.customerPhone.isNotBlank()) {
-                        Text(
-                            text = order.customerPhone,
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                Text(
-                    text = Formatters.formatINR(order.grandTotal),
-                    style = MaterialTheme.typography.titleLarge.copy(fontFeatureSettings = "tnum"),
-                    fontWeight = FontWeight.Bold,
-                    color = if (isCancelled) MaterialTheme.colorScheme.onSurfaceVariant else BasilGreenDark
-                )
-            }
-
-            // Clean Action Bar: Details/Status | Edit | Invoice/Receipt JPG
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = { expanded = !expanded },
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_details_${order.invoiceNumber}"),
-                    contentPadding = PaddingValues(horizontal = 8.dp)
+                Row(
+                    modifier = Modifier.padding(end = if (selected) 18.dp else 0.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Icon(
-                        imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        imageVector = spec.icon,
                         contentDescription = null,
-                        modifier = Modifier.size(16.dp)
+                        tint = spec.fg,
+                        modifier = Modifier.size(14.dp)
                     )
-                    Spacer(Modifier.width(4.dp))
                     Text(
-                        text = if (expanded) strings.hideBtn else strings.detailsStatusBtn,
+                        text = spec.title,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = spec.fg,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
-
-                OutlinedButton(
-                    onClick = onEdit,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_edit_${order.invoiceNumber}"),
-                    contentPadding = PaddingValues(horizontal = 12.dp)
-                ) {
-                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(strings.edit, style = MaterialTheme.typography.labelMedium)
-                }
-
-                Button(
-                    onClick = { onOpenInvoiceJpg(isPaid) },
-                    modifier = Modifier
-                        .weight(1.15f)
-                        .heightIn(min = 48.dp)
-                        .testTag("btn_invoice_jpg_${order.invoiceNumber}"),
-                    contentPadding = PaddingValues(horizontal = 10.dp)
-                ) {
-                    Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = if (isPaid) strings.receiptJpgShareBtn else strings.invoiceJpgShareBtn,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
+                LiquidNumberOdometer(
+                    formattedText = "${spec.count}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = spec.fg
+                )
             }
-
-            // Expandable Order Details & Status Panel
-            AnimatedVisibility(visible = expanded) {
-                Column(
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null,
+                    tint = spec.fg,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text(
-                        text = "#${order.invoiceNumber} · Order Details · ${order.customerName.ifBlank { "Walk-in Customer" }}",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = BasilGreenDark
-                    )
-
-                    // Order Metadata Grid
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        DetailMetaRow(strings.orderDateLabel, Formatters.formatDate(order.createdAt))
-                        DetailMetaRow(strings.customerPhone, order.customerPhone.ifBlank { "—" })
-                        DetailMetaRow(strings.customerAddress, order.customerAddress.ifBlank { "—" })
-                        if (order.notes.isNotBlank()) {
-                            DetailMetaRow(strings.orderNotes, order.notes)
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                    // Structured Ledger Table: Item | Pack | Qty | Amount
-                    Row(modifier = Modifier.fillMaxWidth()) {
-                        Text(strings.invColItem, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(2.2f))
-                        Text(strings.invColPack, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(0.9f))
-                        Text(strings.invColQty, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, modifier = Modifier.weight(0.6f))
-                        Text(strings.invColAmount, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold, textAlign = TextAlign.End, modifier = Modifier.weight(1.3f))
-                    }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    order.items.forEach { li ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = li.itemName,
-                                style = MaterialTheme.typography.bodySmall,
-                                modifier = Modifier.weight(2.2f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = Formatters.formatGrams(li.packGrams),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.weight(0.9f)
-                            )
-                            Text(
-                                text = "${li.quantity}",
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier.weight(0.6f)
-                            )
-                            Text(
-                                text = if (li.isFreeSample) "Sample · ₹0.00" else Formatters.formatINR(li.lineSaleTotal),
-                                style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (li.isFreeSample) Color(0xFF92400E) else MaterialTheme.colorScheme.onSurface,
-                                textAlign = TextAlign.End,
-                                modifier = Modifier.weight(1.3f)
-                            )
-                        }
-                    }
-
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    if (order.deliveryCharge > 0) DetailMetaRow(strings.invDelivery, Formatters.formatINR(order.deliveryCharge))
-                    if (order.otherCharge > 0) DetailMetaRow(strings.invOtherCharges, Formatters.formatINR(order.otherCharge))
-                    if (order.discount > 0) DetailMetaRow(strings.invDiscount, "-${Formatters.formatINR(order.discount)}")
-                    if (order.taxAmount > 0) DetailMetaRow("${strings.invTax} (${order.taxPercent}%)", Formatters.formatINR(order.taxAmount))
-
-                    Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(strings.invGrandTotal, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                        Text(
-                            text = Formatters.formatINR(order.grandTotal),
-                            style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                            fontWeight = FontWeight.Bold,
-                            color = BasilGreenDark
-                        )
-                    }
-
-                    if (!isCancelled) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-                        // Quick Sent & Payment Toggles
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            OutlinedButton(
-                                onClick = { onMarkOrderSent(!order.isSent) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (order.isSent) Icons.Default.Undo else Icons.Default.LocalShipping,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (order.isSent) strings.undoOrderSent else strings.markOrderSent)
-                            }
-
-                            Button(
-                                onClick = {
-                                    if (isPaid) {
-                                        onUpdatePayment(PaymentStatus.UNPAID, 0.0)
-                                    } else {
-                                        onUpdatePayment(PaymentStatus.PAID, order.grandTotal)
-                                    }
-                                },
-                                colors = if (isPaid) {
-                                    ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.surfaceVariant, contentColor = MaterialTheme.colorScheme.onSurface)
-                                } else {
-                                    ButtonDefaults.buttonColors(containerColor = BasilGreen)
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(
-                                    imageVector = if (isPaid) Icons.Default.Undo else Icons.Default.CheckCircle,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Text(if (isPaid) strings.undoPaymentReceived else strings.markPaymentReceived)
-                            }
-                        }
-
-                        // Partial Payment Entry
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            OutlinedTextField(
-                                value = partialAmountText,
-                                onValueChange = { partialAmountText = it; partialAmountErr = null },
-                                label = { Text(strings.partialPaidAmount) },
-                                isError = partialAmountErr != null,
-                                supportingText = partialAmountErr?.let { err -> { Text(err) } },
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                singleLine = true,
-                                modifier = Modifier.weight(1f)
-                            )
-                            OutlinedButton(
-                                onClick = {
-                                    val amt = partialAmountText.toDoubleOrNull()
-                                    if (amt == null || amt < 0.0) {
-                                        partialAmountErr = "Enter valid amount"
-                                    } else {
-                                        val rounded = Formatters.round2(amt)
-                                        val status = when {
-                                            rounded >= order.grandTotal && order.grandTotal > 0 -> PaymentStatus.PAID
-                                            rounded > 0 -> PaymentStatus.PARTIAL
-                                            else -> PaymentStatus.UNPAID
-                                        }
-                                        onUpdatePayment(status, rounded)
-                                    }
-                                },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) { Text(strings.saveChanges) }
-                        }
-                    }
-
-                    // Bottom Panel Actions
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = { onOpenInvoiceJpg(isPaid) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Default.Receipt, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(if (isPaid) strings.generateReceiptJpg else strings.generateInvoiceJpg)
-                        }
-
-                        OutlinedButton(
-                            onClick = onEdit,
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(strings.edit)
-                        }
-
-                        if (isCancelled) {
-                            Button(
-                                onClick = { onUpdateStatus(OrderStatus.PENDING) },
-                                colors = ButtonDefaults.buttonColors(containerColor = BasilGreen),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.Restore, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(strings.restoreOrder)
-                            }
-                        } else {
-                            TextButton(
-                                onClick = { onUpdateStatus(OrderStatus.CANCELLED) },
-                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            ) {
-                                Icon(Icons.Default.Cancel, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(4.dp))
-                                Text(strings.cancelOrder)
-                            }
-                        }
-
-                        TextButton(
-                            onClick = { expanded = false },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        ) {
-                            Text(strings.close)
-                        }
-                    }
-                }
+                        .align(Alignment.TopEnd)
+                        .padding(top = 8.dp, end = 8.dp)
+                        .size(14.dp)
+                        .testTag("${spec.tag}_selected_check")
+                )
             }
         }
     }
 }
 
-@Composable
-private fun SoftPill(label: String, bg: Color, fg: Color) {
-    Surface(shape = RoundedCornerShape(8.dp), color = bg) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = fg,
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-        )
-    }
-}
-
-@Composable
-private fun DetailMetaRow(label: String, value: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(0.9f)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
-            fontWeight = FontWeight.Medium,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(1.4f)
-        )
-    }
-}

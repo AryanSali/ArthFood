@@ -8,11 +8,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.ArthFoodApp
 import com.example.data.model.AppLanguage
+import com.example.data.model.AppThemeMode
 import com.example.data.model.BackupInspectionSummary
 import com.example.data.model.BusinessProfile
 import com.example.data.model.CatalogItem
+import com.example.data.model.CustomerAutofillSuggestion
+import com.example.data.model.CustomerPayment
 import com.example.data.model.CustomerSummary
 import com.example.data.model.DateRangePreset
+import com.example.data.model.FrequentCatalogItem
 import com.example.data.model.LicenseState
 import com.example.data.model.MainTab
 import com.example.data.model.ManageTab
@@ -31,21 +35,23 @@ import com.example.export.ImageRenderer
 import com.example.i18n.AppStrings
 import com.example.i18n.StringsRepo
 import com.example.licensing.LicenseDiagnosticState
+import com.example.ui.components.AsyncActionState
+import com.example.util.Formatters
+import com.example.util.OrderSuggestionsHelper
+import com.example.util.SearchMatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
 import java.util.Calendar
-import java.util.Date
-import java.util.Locale
 
 data class PreviewImagePayload(
     val bitmap: Bitmap,
@@ -64,6 +70,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     val invoiceLanguage: StateFlow<AppLanguage> = prefs.invoiceLanguage
         .stateIn(viewModelScope, SharingStarted.Eagerly, AppLanguage.EN)
+
+    val themeMode: StateFlow<AppThemeMode> = prefs.themeMode
+        .stateIn(viewModelScope, SharingStarted.Eagerly, AppThemeMode.SYSTEM)
 
     val strings: StateFlow<AppStrings> = appLanguage
         .map { StringsRepo.get(it) }
@@ -118,12 +127,40 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val vendorPayments: StateFlow<List<VendorPayment>> = repo.vendorPayments
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
+    val customerPayments: StateFlow<List<CustomerPayment>> = repo.customerPayments
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
     val customerSummaries: StateFlow<List<CustomerSummary>> = orders
         .map { repo.computeCustomerSummaries(it) }
+        .flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val customerSuggestions: StateFlow<List<CustomerAutofillSuggestion>> = combine(
+        orders,
+        customerSummaries
+    ) { orderList, summaries ->
+        OrderSuggestionsHelper.buildCustomerAutofillSuggestions(orderList, summaries)
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val frequentCatalogItems: StateFlow<List<FrequentCatalogItem>> = combine(
+        catalogItems,
+        orders,
+        packSizes
+    ) { catalog, orderList, packs ->
+        OrderSuggestionsHelper.buildFrequentCatalogItems(catalog, orderList, packs)
+    }.flowOn(Dispatchers.Default)
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     private val _isPinUnlocked = MutableStateFlow(false)
     val isPinUnlocked: StateFlow<Boolean> = _isPinUnlocked.asStateFlow()
+
+    private val _launchSplashDone = MutableStateFlow(false)
+    val launchSplashDone: StateFlow<Boolean> = _launchSplashDone.asStateFlow()
+
+    fun markLaunchSplashDone() {
+        _launchSplashDone.value = true
+    }
 
     private val _activeMainTab = MutableStateFlow(MainTab.ORDERS)
     val activeMainTab: StateFlow<MainTab> = _activeMainTab.asStateFlow()
@@ -134,11 +171,32 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _orderFilter = MutableStateFlow(OrderFilter.ALL)
     val orderFilter: StateFlow<OrderFilter> = _orderFilter.asStateFlow()
 
+    private val _ordersDatePreset = MutableStateFlow(DateRangePreset.ALL_TIME)
+    val ordersDatePreset: StateFlow<DateRangePreset> = _ordersDatePreset.asStateFlow()
+
+    private val _ordersCustomStart = MutableStateFlow(System.currentTimeMillis() - 30L * 86_400_000L)
+    val ordersCustomStart: StateFlow<Long> = _ordersCustomStart.asStateFlow()
+
+    private val _ordersCustomEnd = MutableStateFlow(System.currentTimeMillis())
+    val ordersCustomEnd: StateFlow<Long> = _ordersCustomEnd.asStateFlow()
+
+    private val _ordersScrollResetToken = MutableStateFlow(0)
+    val ordersScrollResetToken: StateFlow<Int> = _ordersScrollResetToken.asStateFlow()
+
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
 
     private val _editingOrder = MutableStateFlow<OrderRecord?>(null)
     val editingOrder: StateFlow<OrderRecord?> = _editingOrder.asStateFlow()
+
+    private val _duplicateDraft = MutableStateFlow<OrderRecord?>(null)
+    val duplicateDraft: StateFlow<OrderRecord?> = _duplicateDraft.asStateFlow()
+
+    private val _duplicateDraftToken = MutableStateFlow(0)
+    val duplicateDraftToken: StateFlow<Int> = _duplicateDraftToken.asStateFlow()
+
+    private val _duplicateSourceInvoice = MutableStateFlow("")
+    val duplicateSourceInvoice: StateFlow<String> = _duplicateSourceInvoice.asStateFlow()
 
     private val _showLicenseModal = MutableStateFlow(false)
     val showLicenseModal: StateFlow<Boolean> = _showLicenseModal.asStateFlow()
@@ -149,15 +207,43 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     private val _isRenderingPreview = MutableStateFlow(false)
     val isRenderingPreview: StateFlow<Boolean> = _isRenderingPreview.asStateFlow()
 
-    private val _snackbarMessage = MutableStateFlow<String?>(null)
-    val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
+    private val toastController = AppToastController(viewModelScope)
+    val toasts: StateFlow<List<AppToastItem>> = toastController.toasts
+    val snackbarMessage: StateFlow<String?> = toastController.latestMessage
+
+    private val _jsonExportState = MutableStateFlow<AsyncActionState>(AsyncActionState.Idle)
+    val jsonExportState: StateFlow<AsyncActionState> = _jsonExportState.asStateFlow()
+
+    private val _excelExportState = MutableStateFlow<AsyncActionState>(AsyncActionState.Idle)
+    val excelExportState: StateFlow<AsyncActionState> = _excelExportState.asStateFlow()
+
+    private val _autoBackupState = MutableStateFlow<AsyncActionState>(AsyncActionState.Idle)
+    val autoBackupState: StateFlow<AsyncActionState> = _autoBackupState.asStateFlow()
+
+    private val _deviceReportState = MutableStateFlow<AsyncActionState>(AsyncActionState.Idle)
+    val deviceReportState: StateFlow<AsyncActionState> = _deviceReportState.asStateFlow()
+
+    val dateFilteredOrders: StateFlow<List<OrderRecord>> = combine(
+        orders,
+        _ordersDatePreset,
+        _ordersCustomStart,
+        _ordersCustomEnd
+    ) { list, preset, customStart, customEnd ->
+        if (preset == DateRangePreset.ALL_TIME) {
+            list
+        } else {
+            val (startMs, endMs) = dateRangeBounds(preset, customStart, customEnd)
+            list.filter { it.createdAt in startMs..endMs }
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val filteredOrders: StateFlow<List<OrderRecord>> = combine(
-        orders,
+        dateFilteredOrders,
         _orderFilter,
         _searchQuery
     ) { list, filter, query ->
-        val q = query.trim().lowercase()
+        val trimmed = query.trim()
         list.filter { order ->
             val matchesFilter = when (filter) {
                 OrderFilter.ALL -> order.status != OrderStatus.CANCELLED
@@ -170,14 +256,37 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 OrderFilter.SENT_UNPAID -> order.isSent && order.paymentStatus != PaymentStatus.PAID && order.status != OrderStatus.CANCELLED
                 OrderFilter.CANCELLED -> order.status == OrderStatus.CANCELLED
             }
-            val matchesSearch = q.isBlank() ||
-                order.customerName.lowercase().contains(q) ||
-                order.customerPhone.lowercase().contains(q) ||
-                order.invoiceNumber.lowercase().contains(q) ||
-                order.items.any { it.itemName.lowercase().contains(q) }
+            val matchesSearch = trimmed.isBlank() || SearchMatcher.matchesFuzzy(
+                trimmed,
+                listOf(order.customerName, order.customerPhone, order.invoiceNumber) +
+                    order.items.map { it.itemName }
+            )
             matchesFilter && matchesSearch
         }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    val searchDidYouMean: StateFlow<String?> = combine(
+        orders,
+        catalogItems,
+        filteredOrders,
+        _searchQuery
+    ) { orderList, catalog, filtered, query ->
+        val trimmed = query.trim()
+        if (trimmed.length < 3 || filtered.isNotEmpty()) {
+            null
+        } else {
+            val candidates = buildList {
+                orderList.forEach { order ->
+                    add(order.customerName)
+                    order.items.forEach { add(it.itemName) }
+                }
+                catalog.forEach { add(it.name) }
+            }
+            SearchMatcher.suggestClosestTerm(trimmed, candidates)
+        }
+    }.flowOn(Dispatchers.Default)
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
     init {
         viewModelScope.launch {
@@ -203,8 +312,23 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         _activeManageTab.value = ManageTab.RATES_PROFIT
     }
 
+    fun openBusinessTab() {
+        _activeMainTab.value = MainTab.MANAGE
+        _activeManageTab.value = ManageTab.BUSINESS
+    }
+
     fun setOrderFilter(filter: OrderFilter) {
         _orderFilter.value = filter
+    }
+
+    fun setOrdersDatePreset(preset: DateRangePreset) {
+        _ordersDatePreset.value = preset
+    }
+
+    fun setOrdersCustomDateRange(startMs: Long, endMs: Long) {
+        _ordersCustomStart.value = minOf(startMs, endMs)
+        _ordersCustomEnd.value = maxOf(startMs, endMs)
+        _ordersDatePreset.value = DateRangePreset.CUSTOM
     }
 
     fun setSearchQuery(q: String) {
@@ -212,12 +336,36 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startEditOrder(order: OrderRecord) {
+        _duplicateDraft.value = null
+        _duplicateSourceInvoice.value = ""
         _editingOrder.value = order
         _activeMainTab.value = MainTab.NEW_ORDER
     }
 
+    fun startDuplicateOrder(order: OrderRecord) {
+        val now = System.currentTimeMillis()
+        _editingOrder.value = null
+        _duplicateSourceInvoice.value = order.invoiceNumber
+        _duplicateDraft.value = order.copy(
+            id = 0L,
+            invoiceNumber = "",
+            status = OrderStatus.PENDING,
+            paymentStatus = PaymentStatus.UNPAID,
+            paidAmount = 0.0,
+            sentAt = 0L,
+            paidAt = 0L,
+            createdAt = now,
+            updatedAt = now
+        )
+        _duplicateDraftToken.value += 1
+        _activeMainTab.value = MainTab.NEW_ORDER
+        showToast(strings.value.workflow.duplicatedOrderToast, ToastTone.INFO)
+    }
+
     fun clearEditingOrder() {
         _editingOrder.value = null
+        _duplicateDraft.value = null
+        _duplicateSourceInvoice.value = ""
     }
 
     fun openLicenseModal() {
@@ -233,11 +381,35 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun clearSnackbar() {
-        _snackbarMessage.value = null
+        toastController.clearLatestMessage()
+    }
+
+    fun dismissToast(id: Long) {
+        toastController.dismiss(id)
+    }
+
+    fun setToastPaused(paused: Boolean) {
+        toastController.setPaused(paused)
     }
 
     fun showMessage(msg: String) {
-        _snackbarMessage.value = msg
+        toastController.show(msg)
+    }
+
+    fun showToast(
+        msg: String,
+        tone: ToastTone = AppToastController.inferToastTone(msg),
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+        durationMs: Long = 3200L
+    ) {
+        toastController.show(
+            message = msg,
+            tone = tone,
+            actionLabel = actionLabel,
+            onAction = onAction,
+            durationMs = durationMs
+        )
     }
 
     fun setAppLanguage(lang: AppLanguage) {
@@ -246,6 +418,10 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setInvoiceLanguage(lang: AppLanguage) {
         viewModelScope.launch { prefs.setInvoiceLanguage(lang) }
+    }
+
+    fun setThemeMode(mode: AppThemeMode) {
+        viewModelScope.launch { prefs.setThemeMode(mode) }
     }
 
     fun saveBusinessProfile(profile: BusinessProfile) {
@@ -264,7 +440,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             val savedPath = repo.copyLogoToInternalStorage(uri)
             if (savedPath != null) {
                 prefs.saveBusinessProfile(businessProfile.value.copy(logoPath = savedPath))
-                showMessage("Logo updated!")
+                showMessage(strings.value.common.logoUpdatedToast)
             }
         }
     }
@@ -286,21 +462,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveCatalogItem(item: CatalogItem) {
         viewModelScope.launch {
             repo.saveCatalogItem(item)
-            showMessage("Item saved!")
+            showMessage(strings.value.common.itemSavedToast)
         }
     }
 
     fun deleteCatalogItem(id: Long) {
         viewModelScope.launch {
             repo.deleteCatalogItem(id)
-            showMessage("Item removed")
+            showMessage(strings.value.common.itemRemovedToast)
         }
     }
 
     fun addStockToItem(itemId: Long, deltaGrams: Int) {
         viewModelScope.launch {
             repo.addStockToItem(itemId, deltaGrams)
-            showMessage("Stock updated!")
+            showMessage(strings.value.common.stockUpdatedToast)
         }
     }
 
@@ -308,8 +484,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repo.assignVendorToCatalogItem(itemId, vendor)
             showMessage(
-                if (vendor != null) "Assigned vendor: ${vendor.name}"
-                else "Vendor unassigned"
+                if (vendor != null) strings.value.common.vendorAssignedToast(vendor.name)
+                else strings.value.common.vendorUnassignedToast
             )
         }
     }
@@ -317,14 +493,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun saveVendor(vendor: Vendor) {
         viewModelScope.launch {
             repo.saveVendor(vendor)
-            showMessage("Vendor saved!")
+            showMessage(strings.value.common.vendorSavedToast)
         }
     }
 
     fun deleteVendor(id: Long) {
         viewModelScope.launch {
             repo.deleteVendor(id)
-            showMessage("Vendor deleted")
+            showMessage(strings.value.common.vendorDeletedToast)
         }
     }
 
@@ -345,6 +521,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             licenseManager.evaluateTrialOnLaunch()
             val id = repo.saveOrder(order)
             _editingOrder.value = null
+            _duplicateDraft.value = null
+            _duplicateSourceInvoice.value = ""
             showMessage(strings.value.orderSavedToast)
             _activeMainTab.value = MainTab.ORDERS
             if (generateInvoiceAfter) {
@@ -359,45 +537,87 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             repo.updateOrderStatus(orderId, status)
             showMessage(
                 when (status) {
-                    OrderStatus.CANCELLED -> "Order cancelled"
-                    OrderStatus.DELIVERED -> "Marked order sent"
-                    else -> "Order status updated"
+                    OrderStatus.CANCELLED -> strings.value.common.orderStatusCancelledToast
+                    OrderStatus.DELIVERED -> strings.value.common.orderStatusSentToast
+                    else -> strings.value.common.orderStatusUpdatedToast
                 }
             )
         }
     }
 
     fun markOrderSent(orderId: Long, sent: Boolean) {
+        val prevOrder = orders.value.firstOrNull { it.id == orderId }
+        val message = if (sent) {
+            strings.value.common.orderStatusSentToast
+        } else {
+            strings.value.common.orderRevertedProcessToast
+        }
+        showToast(
+            msg = message,
+            tone = if (sent) ToastTone.SUCCESS else ToastTone.WARNING,
+            actionLabel = if (prevOrder != null) strings.value.undo else null,
+            onAction = prevOrder?.let { snap ->
+                {
+                    viewModelScope.launch {
+                        repo.restoreOrderStatusSnapshot(orderId, snap.status, snap.sentAt)
+                    }
+                }
+            },
+            durationMs = 5000L
+        )
         viewModelScope.launch {
             repo.updateOrderStatus(orderId, if (sent) OrderStatus.DELIVERED else OrderStatus.PENDING)
-            showMessage(if (sent) "Marked order sent" else "Reverted order to in process")
         }
     }
 
     fun updateOrderPayment(orderId: Long, status: PaymentStatus, paidAmount: Double) {
+        val prevOrder = orders.value.firstOrNull { it.id == orderId }
+        val message = when (status) {
+            PaymentStatus.PAID -> strings.value.common.paymentMarkedReceivedToast
+            PaymentStatus.PARTIAL -> strings.value.common.partialPaymentSavedToast
+            PaymentStatus.UNPAID -> strings.value.common.paymentMarkedUnpaidToast
+        }
+        showToast(
+            msg = message,
+            tone = if (status == PaymentStatus.UNPAID) ToastTone.WARNING else ToastTone.SUCCESS,
+            actionLabel = if (prevOrder != null) strings.value.undo else null,
+            onAction = prevOrder?.let { snap ->
+                {
+                    viewModelScope.launch {
+                        repo.restoreOrderPaymentSnapshot(
+                            orderId = orderId,
+                            paymentStatus = snap.paymentStatus,
+                            paidAmount = snap.paidAmount,
+                            paidAt = snap.paidAt
+                        )
+                    }
+                }
+            },
+            durationMs = 5000L
+        )
         viewModelScope.launch {
             repo.updateOrderPayment(orderId, status, paidAmount)
-            showMessage(
-                when (status) {
-                    PaymentStatus.PAID -> "Payment marked received"
-                    PaymentStatus.PARTIAL -> "Partial payment saved"
-                    PaymentStatus.UNPAID -> "Payment marked unpaid"
-                }
-            )
+        }
+    }
+
+    fun recordCustomerPayment(orderId: Long, amount: Double, mode: String, note: String) {
+        viewModelScope.launch {
+            repo.recordCustomerPayment(orderId, amount, mode, note)
+            showToast(strings.value.insightsAndKhata.khataPaymentSavedToast, ToastTone.SUCCESS)
         }
     }
 
     fun recordVendorPayment(payment: VendorPayment) {
         viewModelScope.launch {
             repo.recordVendorPayment(payment)
-            showMessage("Payment recorded!")
+            showMessage(strings.value.common.vendorPaymentRecordedToast)
         }
     }
 
     fun markVendorLinesPaid(vendor: Vendor, startMs: Long, endMs: Long) {
         viewModelScope.launch {
             repo.markVendorLinesPaid(vendor, startMs, endMs)
-            showMessage("Marked ${vendor.name} order lines paid!")
+            showMessage(strings.value.common.vendorLinesPaidToast(vendor.name))
         }
     }
 
@@ -408,6 +628,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun viewCustomerOrders(customer: CustomerSummary) {
         _searchQuery.value = customer.phone.ifBlank { customer.name }
         _orderFilter.value = OrderFilter.ALL
+        _ordersDatePreset.value = DateRangePreset.ALL_TIME
+        _ordersScrollResetToken.value += 1
         _activeMainTab.value = MainTab.ORDERS
     }
 
@@ -439,13 +661,12 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun dateRangeLabel(preset: DateRangePreset, customStart: Long, customEnd: Long): String {
         val s = strings.value
-        val fmt = SimpleDateFormat("dd MMM yyyy", Locale.getDefault())
         return when (preset) {
             DateRangePreset.TODAY -> s.today
             DateRangePreset.THIS_WEEK -> s.thisWeek
             DateRangePreset.THIS_MONTH -> s.thisMonth
             DateRangePreset.ALL_TIME -> s.allTime
-            DateRangePreset.CUSTOM -> "${fmt.format(Date(customStart))} - ${fmt.format(Date(customEnd))}"
+            DateRangePreset.CUSTOM -> "${Formatters.formatDateLocalized(customStart)} - ${Formatters.formatDateLocalized(customEnd)}"
         }
     }
 
@@ -567,33 +788,73 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun resetJsonExportState() {
+        _jsonExportState.value = AsyncActionState.Idle
+    }
+
+    fun resetExcelExportState() {
+        _excelExportState.value = AsyncActionState.Idle
+    }
+
+    fun resetAutoBackupState() {
+        _autoBackupState.value = AsyncActionState.Idle
+    }
+
+    fun resetDeviceReportState() {
+        _deviceReportState.value = AsyncActionState.Idle
+    }
+
     fun shareJsonBackup() {
         viewModelScope.launch {
-            val file = repo.exportBackupToCacheFile()
-            ImageRenderer.shareFile(getApplication(), file, "application/json", strings.value.exportJsonBackup)
+            _jsonExportState.value = AsyncActionState.Running(0.05f)
+            runCatching {
+                val file = repo.exportBackupToCacheFile { p ->
+                    _jsonExportState.value = AsyncActionState.Running(p)
+                }
+                ImageRenderer.shareFile(getApplication(), file, "application/json", strings.value.exportJsonBackup)
+            }.onSuccess {
+                _jsonExportState.value = AsyncActionState.Success
+            }.onFailure { err ->
+                android.util.Log.e("AppViewModel", "Failed to export JSON backup", err)
+                _jsonExportState.value = AsyncActionState.Error
+                showMessage(strings.value.common.jsonBackupExportFailedToast)
+            }
         }
     }
 
     fun shareDeviceReportJson() {
         viewModelScope.launch {
-            val app = getApplication<Application>()
-            val state = licenseState.value
-            val json = licenseManager.buildDeviceReportJson(
-                state = state,
-                businessName = businessProfile.value.businessName,
-                ordersCount = orders.value.size
-            )
-            val file = withContext(Dispatchers.IO) {
-                val dir = java.io.File(app.cacheDir, "exports").apply { mkdirs() }
-                val dateStamp = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.ENGLISH)
-                    .format(java.util.Date())
-                val cleanId = state.deviceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
-                java.io.File(dir, "ArthFood_Device_Report_${cleanId}_$dateStamp.json").apply {
-                    writeText(json, Charsets.UTF_8)
+            _deviceReportState.value = AsyncActionState.Running(0.15f)
+            runCatching {
+                val app = getApplication<Application>()
+                val state = licenseState.value
+                val json = withContext(Dispatchers.Default) {
+                    licenseManager.buildDeviceReportJson(
+                        state = state,
+                        businessName = businessProfile.value.businessName,
+                        ordersCount = orders.value.size
+                    )
                 }
+                _deviceReportState.value = AsyncActionState.Running(0.58f)
+                val file = withContext(Dispatchers.IO) {
+                    val dir = java.io.File(app.cacheDir, "exports").apply { mkdirs() }
+                    val dateStamp = Formatters.formatFileDateStamp()
+                    val cleanId = state.deviceId.replace(Regex("[^A-Za-z0-9_-]"), "_")
+                    java.io.File(dir, "ArthFood_Device_Report_${cleanId}_$dateStamp.json").apply {
+                        writeText(json, Charsets.UTF_8)
+                    }
+                }
+                _deviceReportState.value = AsyncActionState.Running(0.92f)
+                ImageRenderer.shareFile(app, file, "application/json", strings.value.common.deviceReportReadyToast(file.name))
+                file
+            }.onSuccess { file ->
+                _deviceReportState.value = AsyncActionState.Success
+                showMessage(strings.value.common.deviceReportReadyToast(file.name))
+            }.onFailure { err ->
+                android.util.Log.e("AppViewModel", "Failed to export device report JSON", err)
+                _deviceReportState.value = AsyncActionState.Error
+                showMessage(strings.value.common.deviceReportFailedToast)
             }
-            ImageRenderer.shareFile(app, file, "application/json", "Download Device Report")
-            showMessage("Signed device report ready (${file.name})")
         }
     }
 
@@ -609,11 +870,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val res = repo.restoreAndMergeFromJson(jsonText)
             res.onSuccess { count ->
-                val msg = "Backup merged! ($count new orders imported)"
+                val msg = strings.value.common.backupMergedToast(count)
                 showMessage(msg)
                 onDone(true, msg)
             }.onFailure { err ->
-                val msg = "Invalid backup JSON: ${err.message ?: "parse error"}"
+                val msg = strings.value.common.invalidBackupJsonToast(err.message ?: "")
                 showMessage(msg)
                 onDone(false, msg)
             }
@@ -632,7 +893,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 getApplication<Application>().contentResolver.openInputStream(uri)?.bufferedReader()?.use { it.readText() }
             }
             if (text.isNullOrBlank()) {
-                showMessage("Could not read selected file.")
+                showMessage(strings.value.common.couldNotReadFileToast)
             }
             onReady(text)
         }
@@ -649,17 +910,30 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     fun exportExcelWorkbook(
         startMs: Long = 0L,
         endMs: Long = Long.MAX_VALUE,
-        dateLabel: String = "All Time"
+        dateLabel: String = ""
     ) {
         viewModelScope.launch {
-            val file = repo.exportExcelToCacheFile(startMs, endMs, dateLabel)
-            ImageRenderer.shareFile(
-                getApplication(),
-                file,
-                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                strings.value.export4SheetExcel
-            )
-            showMessage("Excel report ready (${file.name})")
+            _excelExportState.value = AsyncActionState.Running(0.05f)
+            val resolvedLabel = dateLabel.ifBlank { strings.value.allTime }
+            runCatching {
+                val file = repo.exportExcelToCacheFile(startMs, endMs, resolvedLabel) { p ->
+                    _excelExportState.value = AsyncActionState.Running(p)
+                }
+                ImageRenderer.shareFile(
+                    getApplication(),
+                    file,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    strings.value.export4SheetExcel
+                )
+                file
+            }.onSuccess { file ->
+                _excelExportState.value = AsyncActionState.Success
+                showMessage(strings.value.common.excelReportReadyToast(file.name))
+            }.onFailure { err ->
+                android.util.Log.e("AppViewModel", "Failed to export Excel workbook", err)
+                _excelExportState.value = AsyncActionState.Error
+                showMessage(strings.value.common.excelExportFailedToast)
+            }
         }
     }
 
@@ -671,17 +945,29 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                     android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or
                         android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION
                 )
+            }.onFailure { err ->
+                android.util.Log.w("AppViewModel", "Could not persist URI permission for auto-backup folder", err)
             }
             prefs.setAutoBackupFolderUri(uri.toString())
             val ok = repo.tryAutoBackupToConfiguredFolder()
-            showMessage(if (ok) "Auto-backup folder connected & saved!" else "Auto-backup folder saved.")
+            showMessage(
+                if (ok) strings.value.common.autoBackupConnectedToast
+                else strings.value.common.autoBackupFolderSavedToast
+            )
         }
     }
 
     fun triggerAutoBackupNow() {
         viewModelScope.launch {
-            val ok = repo.tryAutoBackupToConfiguredFolder()
-            showMessage(if (ok) "Backup saved to folder!" else "Choose an auto-backup folder first.")
+            _autoBackupState.value = AsyncActionState.Running(0.08f)
+            val ok = repo.tryAutoBackupToConfiguredFolder { p ->
+                _autoBackupState.value = AsyncActionState.Running(p)
+            }
+            _autoBackupState.value = if (ok) AsyncActionState.Success else AsyncActionState.Error
+            showMessage(
+                if (ok) strings.value.common.backupSavedToFolderToast
+                else strings.value.common.chooseAutoBackupFolderFirstToast
+            )
         }
     }
 
@@ -690,7 +976,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             if (pin.length == 4 && pin.all { it.isDigit() }) {
                 prefs.setPinHash(sha256(pin))
                 _isPinUnlocked.value = true
-                showMessage("4-Digit PIN enabled!")
+                showMessage(strings.value.common.pinEnabledToast)
             }
         }
     }
@@ -699,7 +985,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             prefs.setPinHash("")
             _isPinUnlocked.value = true
-            showMessage("PIN Lock disabled.")
+            showMessage(strings.value.common.pinDisabledToast)
         }
     }
 

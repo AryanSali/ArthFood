@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -71,12 +72,8 @@ import com.example.data.model.LicenseState
 import com.example.i18n.AppStrings
 import com.example.licensing.LicenseConfig
 import com.example.licensing.LicenseDiagnosticState
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
+import com.example.ui.theme.ArthFoodTheme
 import com.example.ui.theme.JetBrainsMonoFontFamily
-import com.example.ui.theme.Saffron
-import com.example.ui.theme.SaffronLight
 import com.example.util.Formatters
 
 /**
@@ -92,10 +89,11 @@ fun TrialStatusBanner(
     if (licenseState.isLicensed || licenseState.isLockedOut) return
 
     val daysText = if (licenseState.daysRemaining == 1) "1 day left" else "${licenseState.daysRemaining} days left"
+    val semanticColors = ArthFoodTheme.colors
 
     Surface(
-        color = SaffronLight,
-        border = BorderStroke(1.dp, Saffron.copy(alpha = 0.65f)),
+        color = semanticColors.warningSurface,
+        border = BorderStroke(1.dp, semanticColors.warningBorder),
         modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 48.dp)
@@ -112,7 +110,7 @@ fun TrialStatusBanner(
             Icon(
                 imageVector = Icons.Default.Schedule,
                 contentDescription = "Free Trial Status",
-                tint = Color(0xFF92400E),
+                tint = semanticColors.warningOnSurface,
                 modifier = Modifier.size(18.dp)
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -120,21 +118,21 @@ fun TrialStatusBanner(
                     text = "7-Day Free Trial · $daysText",
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.Bold,
-                    color = Color(0xFF78350F),
+                    color = semanticColors.warningOnSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = "Tap to unlock lifetime offline access (₹${LicenseConfig.PLAN_PRICE_INR})",
                     style = MaterialTheme.typography.labelSmall,
-                    color = Color(0xFF92400E),
+                    color = semanticColors.warningOnSurface.copy(alpha = 0.9f),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             Surface(
                 shape = RoundedCornerShape(10.dp),
-                color = BasilGreenDark
+                color = MaterialTheme.colorScheme.primary
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -145,13 +143,15 @@ fun TrialStatusBanner(
                         text = "Activate ₹${LicenseConfig.PLAN_PRICE_INR}",
                         style = MaterialTheme.typography.labelSmall,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = MaterialTheme.colorScheme.onPrimary
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowForward,
                         contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(14.dp)
+                        tint = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier
+                            .size(14.dp)
+                            .offset(x = 1.5.dp)
                     )
                 }
             }
@@ -176,20 +176,21 @@ fun LicenseCard(
     actionTestTag: String = "license_card_action_btn"
 ) {
     val context = LocalContext.current
+    val showToast = LocalAppToastDispatcher.current
+    val semanticColors = ArthFoodTheme.colors
     val isActivated = licenseState.isLicensed
-    val statusBg = if (isActivated) BasilGreenLight else SaffronLight
-    val statusFg = if (isActivated) BasilGreenDark else Color(0xFF78350F)
+    val statusBg = if (isActivated) semanticColors.successSurface else semanticColors.warningSurface
+    val statusFg = if (isActivated) semanticColors.successOnSurface else semanticColors.warningOnSurface
     var showDiagnostics by remember { mutableStateOf(defaultDiagnosticsExpanded) }
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(1.dp, if (isActivated) BasilGreen.copy(alpha = 0.35f) else Saffron.copy(alpha = 0.6f)),
+    ArthFoodCard(
+        cornerRadius = 16.dp,
+        border = BorderStroke(1.dp, if (isActivated) semanticColors.successBorder else semanticColors.warningBorder),
         modifier = modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -197,7 +198,7 @@ fun LicenseCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Surface(
-                    shape = RoundedCornerShape(10.dp),
+                    shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp)),
                     color = statusBg
                 ) {
                     Row(
@@ -225,10 +226,12 @@ fun LicenseCard(
                 }
             }
 
+            val deviceRowShape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f), deviceRowShape)
+                    .border(arthFoodAlphaBorder(), deviceRowShape)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -245,12 +248,11 @@ fun LicenseCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                IconButton(
-                    onClick = { copyToClipboard(context, "Device ID", licenseState.deviceId) },
-                    modifier = Modifier.size(48.dp)
-                ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = strings.copy)
-                }
+                LiquidCopyButton(
+                    clipboardLabel = "Device ID",
+                    textToCopy = licenseState.deviceId,
+                    contentDescription = strings.copy
+                )
             }
 
             if (isActivated && licenseState.licenseKey.isNotBlank()) {
@@ -277,6 +279,7 @@ fun LicenseCard(
                     modifier = Modifier
                         .weight(1f)
                         .height(48.dp)
+                        .liquidTactilePress(showTopHighlight = false)
                         .testTag(actionTestTag)
                 ) {
                     Text(
@@ -289,9 +292,11 @@ fun LicenseCard(
                     OutlinedButton(
                         onClick = {
                             val msg = "Hi ${LicenseConfig.SUPPORT_OWNER_NAME}, I need help with ArthFood (Device ID: ${licenseState.deviceId})."
-                            openWhatsAppMessage(context, LicenseConfig.SUPPORT_WHATSAPP_NUMBER, msg)
+                            openWhatsAppMessage(context, LicenseConfig.SUPPORT_WHATSAPP_NUMBER, msg, showToast)
                         },
-                        modifier = Modifier.height(48.dp)
+                        modifier = Modifier
+                            .height(48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
                     ) {
                         Text("WhatsApp", maxLines = 1)
                     }
@@ -300,8 +305,9 @@ fun LicenseCard(
 
             // Expandable Diagnostic Logs Header
             Surface(
-                shape = RoundedCornerShape(10.dp),
+                shape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp)),
                 color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                border = arthFoodAlphaBorder(),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 44.dp)
@@ -316,20 +322,21 @@ fun LicenseCard(
                     Icon(
                         imageVector = Icons.Default.BugReport,
                         contentDescription = null,
-                        tint = BasilGreenDark,
+                        tint = semanticColors.accentText,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
                         text = "Activation Diagnostic Logs",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
-                        color = BasilGreenDark,
+                        color = semanticColors.accentText,
                         modifier = Modifier.weight(1f)
                     )
-                    Icon(
-                        imageVector = if (showDiagnostics) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                    LiquidCrossfadeIcon(
+                        targetIcon = if (showDiagnostics) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
                         contentDescription = if (showDiagnostics) "Collapse logs" else "Expand logs",
-                        tint = BasilGreenDark
+                        tint = semanticColors.accentText,
+                        iconSize = 24.dp
                     )
                 }
             }
@@ -366,14 +373,15 @@ fun LicenseDiagnosticLogsPanel(
         "No attempt yet"
     }
 
+    val semanticColors = ArthFoodTheme.colors
     val errorContainerColor = when (diagnosticState.lastSucceeded) {
-        true -> BasilGreenLight
-        false -> MaterialTheme.colorScheme.errorContainer
+        true -> semanticColors.successSurface
+        false -> semanticColors.dangerSurface
         null -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     }
     val errorTextColor = when (diagnosticState.lastSucceeded) {
-        true -> BasilGreenDark
-        false -> MaterialTheme.colorScheme.onErrorContainer
+        true -> semanticColors.successOnSurface
+        false -> semanticColors.dangerOnSurface
         null -> MaterialTheme.colorScheme.onSurfaceVariant
     }
 
@@ -392,10 +400,11 @@ fun LicenseDiagnosticLogsPanel(
         }
     }.trim()
 
+    val panelCorner = concentricCornerRadius(16.dp, 6.dp)
     Surface(
-        shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.background,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(panelCorner),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+        border = arthFoodAlphaBorder(),
         modifier = modifier
             .fillMaxWidth()
             .testTag("license_diagnostic_logs_panel")
@@ -426,8 +435,13 @@ fun LicenseDiagnosticLogsPanel(
             )
 
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(concentricCornerRadius(panelCorner, 4.dp)),
                 color = errorContainerColor,
+                border = when (diagnosticState.lastSucceeded) {
+                    true -> BorderStroke(1.dp, semanticColors.successBorder)
+                    false -> BorderStroke(1.dp, semanticColors.dangerBorder)
+                    null -> arthFoodAlphaBorder()
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -462,22 +476,21 @@ fun LicenseDiagnosticLogsPanel(
                         text = "${Formatters.formatDateTime(entry.timestampMs)} • ${entry.outcome} • ${entry.normalizedKey}\n${entry.errorMessage}",
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = JetBrainsMonoFontFamily,
-                        color = if (entry.outcome == "VERIFIED") BasilGreenDark else MaterialTheme.colorScheme.error
+                        color = if (entry.outcome == "VERIFIED") semanticColors.accentText else semanticColors.dangerAccentText
                     )
                 }
             }
 
-            OutlinedButton(
-                onClick = { copyToClipboard(context, "License Diagnostics", diagnosticSummaryText) },
+            LiquidCopyButton(
+                clipboardLabel = "License Diagnostics",
+                textToCopy = diagnosticSummaryText,
+                contentDescription = "Copy Diagnostic Logs",
+                buttonText = "Copy Diagnostic Logs",
+                style = LiquidCopyButtonStyle.Outlined,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = 44.dp)
                     .testTag("copy_license_diagnostics_btn")
-            ) {
-                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(6.dp))
-                Text("Copy Diagnostic Logs")
-            }
+            )
         }
     }
 }
@@ -515,26 +528,33 @@ fun LicenseActivationScreen(
     onVerifyKey: (String, (Boolean) -> Unit) -> Unit,
     onExportBackup: () -> Unit,
     onExportDeviceReport: () -> Unit,
-    onDismissIfOptional: () -> Unit
+    onDismissIfOptional: () -> Unit,
+    jsonExportState: AsyncActionState = AsyncActionState.Idle,
+    deviceReportState: AsyncActionState = AsyncActionState.Idle,
+    onResetJsonExportState: () -> Unit = {},
+    onResetDeviceReportState: () -> Unit = {}
 ) {
     val context = LocalContext.current
+    val showToast = LocalAppToastDispatcher.current
+    val semanticColors = ArthFoodTheme.colors
     var keyInput by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(BasilGreenDark)
+            .background(semanticColors.headerBg)
             .statusBarsPadding()
             .padding(16.dp),
         contentAlignment = Alignment.Center
     ) {
-        Card(
+        ArthFoodCard(
             modifier = Modifier
                 .widthIn(max = 520.dp)
                 .fillMaxWidth(),
-            shape = RoundedCornerShape(24.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.background)
+            cornerRadius = 24.dp,
+            elevationLevel = 2,
+            containerColor = MaterialTheme.colorScheme.background
         ) {
             Column(
                 modifier = Modifier
@@ -546,19 +566,27 @@ fun LicenseActivationScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = painterResource(id = R.drawable.arthfood_icon_fg),
-                        contentDescription = "ArthFood Logo",
+                    Box(
                         modifier = Modifier
                             .size(48.dp)
                             .clip(RoundedCornerShape(12.dp))
-                    )
+                            .background(if (isHardLock) semanticColors.warningSurface else semanticColors.successSurface)
+                            .border(arthFoodAlphaBorder(), RoundedCornerShape(12.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (isHardLock) Icons.Default.Lock else Icons.Default.Verified,
+                            contentDescription = null,
+                            tint = if (isHardLock) semanticColors.warningOnSurface else semanticColors.successOnSurface,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = if (isHardLock) strings.trialExpiredTitle else "Activate Full Access",
                             style = MaterialTheme.typography.titleLarge,
-                            color = BasilGreenDark
+                            color = semanticColors.accentText
                         )
                         Text(
                             text = strings.oneTimePlanLabel,
@@ -578,19 +606,20 @@ fun LicenseActivationScreen(
 
                 if (licenseState.isClockTampered && !licenseState.isLicensed) {
                     Surface(
-                        color = MaterialTheme.colorScheme.errorContainer,
+                        color = semanticColors.dangerSurface,
+                        border = BorderStroke(1.dp, semanticColors.dangerBorder),
                         shape = RoundedCornerShape(12.dp)
                     ) {
                         Row(
                             modifier = Modifier.padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error)
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = semanticColors.dangerOnSurface)
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = strings.clockTamperWarning,
                                 style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
+                                color = semanticColors.dangerOnSurface
                             )
                         }
                     }
@@ -598,7 +627,8 @@ fun LicenseActivationScreen(
 
                 if (licenseState.isLicensed) {
                     Surface(
-                        color = BasilGreenLight,
+                        color = semanticColors.successSurface,
+                        border = BorderStroke(1.dp, semanticColors.successBorder),
                         shape = RoundedCornerShape(16.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -606,53 +636,63 @@ fun LicenseActivationScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, tint = BasilGreen)
+                            LiquidAnimatedCheckmark(
+                                color = semanticColors.successOnSurface,
+                                strokeWidth = 2.3.dp,
+                                size = 22.dp,
+                                animate = true
+                            )
                             Spacer(Modifier.width(10.dp))
                             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                                 Text(
                                     text = "Full Access Activated (₹${LicenseConfig.PLAN_PRICE_INR})",
                                     style = MaterialTheme.typography.titleMedium,
-                                    color = BasilGreenDark
+                                    color = semanticColors.successOnSurface
                                 )
                                 Text(
                                     text = "Device: ${licenseState.deviceId}",
                                     style = MaterialTheme.typography.bodySmall,
-                                    fontFamily = JetBrainsMonoFontFamily
+                                    fontFamily = JetBrainsMonoFontFamily,
+                                    color = semanticColors.successOnSurface.copy(alpha = 0.9f)
                                 )
                                 if (licenseState.licenseKey.isNotBlank()) {
                                     Text(
                                         text = "Key: ${licenseState.licenseKey}",
                                         style = MaterialTheme.typography.bodySmall,
-                                        fontFamily = JetBrainsMonoFontFamily
+                                        fontFamily = JetBrainsMonoFontFamily,
+                                        color = semanticColors.successOnSurface.copy(alpha = 0.9f)
                                     )
                                 }
                             }
                         }
                     }
                 } else {
+                    val warningOuterCorner = concentricCornerRadius(24.dp, 8.dp)
+                    val warningInnerCorner = concentricCornerRadius(warningOuterCorner, 8.dp)
                     Surface(
-                        color = SaffronLight,
-                        shape = RoundedCornerShape(16.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .border(1.5.dp, Saffron, RoundedCornerShape(16.dp))
+                        color = semanticColors.warningSurface,
+                        shape = RoundedCornerShape(warningOuterCorner),
+                        border = BorderStroke(1.dp, semanticColors.warningBorder),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = strings.unlockFullAccess,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF78350F)
+                                color = semanticColors.warningOnSurface
                             )
                             Text(
                                 text = "${strings.deviceIdLabel}:",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = Color(0xFF78350F)
+                                color = semanticColors.warningOnSurface
                             )
+                            val innerShape = RoundedCornerShape(warningInnerCorner)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(Color.White, RoundedCornerShape(10.dp))
+                                    .background(MaterialTheme.colorScheme.surface, innerShape)
+                                    .border(arthFoodAlphaBorder(), innerShape)
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -663,17 +703,20 @@ fun LicenseActivationScreen(
                                     style = MaterialTheme.typography.titleMedium,
                                     modifier = Modifier.weight(1f)
                                 )
-                                FilledTonalButton(
-                                    onClick = { copyToClipboard(context, "Device ID", licenseState.deviceId) },
-                                    modifier = Modifier.heightIn(min = 44.dp)
-                                ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(strings.copy)
-                                }
+                                LiquidCopyButton(
+                                    clipboardLabel = "Device ID",
+                                    textToCopy = licenseState.deviceId,
+                                    contentDescription = strings.copy,
+                                    buttonText = strings.copy,
+                                    style = LiquidCopyButtonStyle.Tonal
+                                )
                             }
 
-                            Surface(color = Color.White, shape = RoundedCornerShape(10.dp)) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shape = innerShape,
+                                border = arthFoodAlphaBorder()
+                            ) {
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -698,27 +741,30 @@ fun LicenseActivationScreen(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                     }
-                                    IconButton(
-                                        onClick = { copyToClipboard(context, "UPI ID", LicenseConfig.OWNER_UPI_ID) },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(Icons.Default.ContentCopy, contentDescription = "Copy UPI")
-                                    }
+                                    LiquidCopyButton(
+                                        clipboardLabel = "UPI ID",
+                                        textToCopy = LicenseConfig.OWNER_UPI_ID,
+                                        contentDescription = "Copy UPI"
+                                    )
                                 }
                             }
 
                             Button(
                                 onClick = {
                                     val msg = "Hi ${LicenseConfig.SUPPORT_OWNER_NAME}, I want to activate ArthFood (₹${LicenseConfig.PLAN_PRICE_INR} Lifetime). My Device ID is: ${licenseState.deviceId}"
-                                    openWhatsAppMessage(context, LicenseConfig.SUPPORT_WHATSAPP_NUMBER, msg)
+                                    openWhatsAppMessage(context, LicenseConfig.SUPPORT_WHATSAPP_NUMBER, msg, showToast)
                                 },
-                                colors = ButtonDefaults.buttonColors(containerColor = BasilGreen),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .heightIn(min = 48.dp)
+                                    .liquidTactilePress(showTopHighlight = true)
+                                    .liquidMagneticHover(enablePressScale = false)
                                     .testTag("whatsapp_request_key_button")
                             ) {
-                                Text("${strings.requestKeyWhatsApp} (${LicenseConfig.SUPPORT_WHATSAPP_DISPLAY})")
+                                Text(
+                                    text = "${strings.requestKeyWhatsApp} (${LicenseConfig.SUPPORT_WHATSAPP_DISPLAY})",
+                                    modifier = Modifier.liquidMagneticInnerParallax()
+                                )
                             }
                         }
                     }
@@ -744,12 +790,12 @@ fun LicenseActivationScreen(
                                 )
                                 isFormatValid -> Text(
                                     "Key format looks valid — tap Activate to verify.",
-                                    color = BasilGreenDark,
+                                    color = semanticColors.accentText,
                                     fontWeight = FontWeight.Medium
                                 )
                                 else -> Text(
                                     "Expected format: AF499-XXXX-XXXX-XXXX (12 characters after AF499-).",
-                                    color = Color(0xFF92400E)
+                                    color = semanticColors.warningAccentText
                                 )
                             }
                         },
@@ -772,44 +818,66 @@ fun LicenseActivationScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp)
+                            .liquidTactilePress(showTopHighlight = true)
+                            .liquidMagneticHover(enablePressScale = false)
                             .testTag("verify_license_button")
                     ) {
-                        Text(strings.verifyAndUnlock)
+                        Text(
+                            text = strings.verifyAndUnlock,
+                            modifier = Modifier.liquidMagneticInnerParallax()
+                        )
                     }
                 }
 
                 HorizontalDivider()
 
                 // Always allow full JSON data & signed device report export even if locked out!
-                OutlinedButton(
+                LiquidProgressButton(
+                    label = "Download Full Backup (.json)",
+                    completedLabel = "Backup Ready",
+                    icon = Icons.Default.Download,
+                    state = jsonExportState,
                     onClick = onExportBackup,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("lock_screen_export_backup_btn")
-                ) {
-                    Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Download Full Backup (.json)")
-                }
-                OutlinedButton(
+                    onResetToIdle = onResetJsonExportState,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    isTonal = true,
+                    modifier = Modifier.testTag("lock_screen_export_backup_btn")
+                )
+                LiquidProgressButton(
+                    label = "Download Device Report",
+                    completedLabel = "Report Ready",
+                    icon = Icons.Default.Description,
+                    state = deviceReportState,
                     onClick = onExportDeviceReport,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("download_device_report_btn")
-                ) {
-                    Icon(Icons.Default.Description, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Download Device Report")
-                }
+                    onResetToIdle = onResetDeviceReportState,
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    contentColor = MaterialTheme.colorScheme.primary,
+                    isTonal = true,
+                    modifier = Modifier.testTag("download_device_report_btn")
+                )
                 Text(
                     text = "${strings.exportBackupSafeNote}\nSupport: ${LicenseConfig.SUPPORT_OWNER_NAME} (${LicenseConfig.SUPPORT_WHATSAPP_DISPLAY})",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .widthIn(max = 520.dp)
+                        .fillMaxWidth()
                 )
+                if (!isHardLock) {
+                    OutlinedButton(
+                        onClick = onDismissIfOptional,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
+                            .testTag("license_back_to_app_button")
+                    ) {
+                        Text(strings.backToApp)
+                    }
+                }
             }
         }
     }

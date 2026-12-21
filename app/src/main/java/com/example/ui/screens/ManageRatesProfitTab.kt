@@ -2,12 +2,13 @@ package com.example.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -40,19 +42,16 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DateRangePicker
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDateRangePickerState
@@ -72,15 +71,33 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.CatalogItem
 import com.example.data.model.DateRangePreset
+import com.example.data.model.OrderRecord
 import com.example.data.model.ProfitOrderScope
 import com.example.data.model.ProfitSummary
 import com.example.data.model.Vendor
 import com.example.i18n.AppStrings
+import com.example.ui.components.ArthFoodCard
 import com.example.ui.components.ConfirmDialog
-import com.example.ui.theme.BasilGreen
-import com.example.ui.theme.BasilGreenDark
-import com.example.ui.theme.BasilGreenLight
-import com.example.ui.theme.SaffronLight
+import com.example.ui.components.FieldValidationState
+import com.example.ui.components.FormValidators
+import com.example.ui.components.LiquidCrossfadeIcon
+import com.example.ui.components.LiquidNumberOdometer
+import com.example.ui.components.LiquidOriginMenu
+import com.example.ui.components.LiquidOriginMenuDivider
+import com.example.ui.components.LiquidOriginMenuItem
+import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LiquidSwitch
+import com.example.ui.components.LocalFloatingBottomBarClearance
+import com.example.ui.components.ProfitInsightsSection
+import com.example.ui.components.ValidatedTrailingIcon
+import com.example.ui.components.arthFoodAlphaBorder
+import com.example.ui.components.concentricCornerRadius
+import com.example.ui.components.fieldSupportingContent
+import com.example.ui.components.liquidMagneticHover
+import com.example.ui.components.liquidMagneticInnerParallax
+import com.example.ui.components.liquidTactilePress
+import com.example.ui.components.markTouchedOnBlur
+import com.example.ui.theme.ArthFoodTheme
 import com.example.util.Formatters
 import org.json.JSONObject
 import java.util.Locale
@@ -102,7 +119,9 @@ fun ManageRatesProfitTab(
     dateRangeBounds: (DateRangePreset, Long, Long) -> Pair<Long, Long>,
     dateRangeLabel: (DateRangePreset, Long, Long) -> String,
     computeProfit: (Long, Long, ProfitOrderScope) -> ProfitSummary,
-    onShareProfitJpg: (ProfitSummary, String) -> Unit
+    onShareProfitJpg: (ProfitSummary, String) -> Unit,
+    orders: List<OrderRecord> = emptyList(),
+    scrollState: ScrollState = rememberScrollState()
 ) {
     // Catalog Editor state
     var editingItem by remember { mutableStateOf<CatalogItem?>(null) }
@@ -118,12 +137,12 @@ fun ManageRatesProfitTab(
     var showPackOverrides by remember { mutableStateOf(false) }
     val packPriceInputs = remember { mutableStateMapOf<Int, String>() }
 
-    var itemNameErr by remember { mutableStateOf<String?>(null) }
-    var sellPriceErr by remember { mutableStateOf<String?>(null) }
+    var itemNameTouched by remember { mutableStateOf(false) }
+    var sellPriceTouched by remember { mutableStateOf(false) }
     var pendingDeleteItem by remember { mutableStateOf<CatalogItem?>(null) }
     var restockTarget by remember { mutableStateOf<CatalogItem?>(null) }
     var restockDeltaText by remember { mutableStateOf("") }
-    var restockErr by remember { mutableStateOf<String?>(null) }
+    var restockTouched by remember { mutableStateOf(false) }
 
     // Profit Calculator state
     var preset by remember { mutableStateOf(DateRangePreset.THIS_MONTH) }
@@ -136,6 +155,21 @@ fun ManageRatesProfitTab(
     val profit = computeProfit(startMs, endMs, profitScope)
     val rangeLbl = dateRangeLabel(preset, customStart, customEnd)
     val missingCostCount = catalogItems.count { it.vendorCostPerKg <= 0.0 }
+    val semanticColors = ArthFoodTheme.colors
+    val v = strings.validation
+
+    val itemNameState = FieldValidationState(
+        touched = itemNameTouched,
+        error = FormValidators.validateRequired(itemName, v.itemNameRequired)
+    )
+    val sellPriceState = FieldValidationState(
+        touched = sellPriceTouched,
+        error = FormValidators.validatePositiveAmount(sellPrice, v.positiveSellPriceInvalid)
+    )
+    val restockState = FieldValidationState(
+        touched = restockTouched,
+        error = FormValidators.validatePositiveInt(restockDeltaText, v.positivePackWeightInvalid)
+    )
 
     fun resetItemForm() {
         editingItem = null
@@ -149,32 +183,35 @@ fun ManageRatesProfitTab(
         lowAlertGrams = "1000"
         showPackOverrides = false
         packPriceInputs.clear()
-        itemNameErr = null
-        sellPriceErr = null
+        itemNameTouched = false
+        sellPriceTouched = false
     }
 
     Column(
         modifier = Modifier
-            .verticalScroll(rememberScrollState())
-            .padding(14.dp),
+            .verticalScroll(scrollState)
+            .padding(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + LocalFloatingBottomBarClearance.current
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         // 1. Profit Analytics Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ArthFoodCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(strings.profitCalculator, style = MaterialTheme.typography.titleMedium, color = BasilGreenDark)
+                    Text(strings.profitCalculator, style = MaterialTheme.typography.titleMedium, color = semanticColors.accentText)
                     OutlinedButton(
                         onClick = { showDatePicker = true },
-                        modifier = Modifier.heightIn(min = 40.dp)
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
                     ) {
                         Icon(Icons.Default.CalendarMonth, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
@@ -183,28 +220,32 @@ fun ManageRatesProfitTab(
                 }
 
                 // Date presets
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        DateRangePreset.TODAY to strings.today,
-                        DateRangePreset.THIS_WEEK to strings.thisWeek,
-                        DateRangePreset.THIS_MONTH to strings.thisMonth,
-                        DateRangePreset.ALL_TIME to strings.allTime,
-                        DateRangePreset.CUSTOM to strings.customRange
-                    ).forEach { (p, lbl) ->
-                        FilterChip(
-                            selected = preset == p,
-                            onClick = {
-                                preset = p
-                                if (p == DateRangePreset.CUSTOM) showDatePicker = true
-                            },
-                            label = { Text(lbl) },
-                            modifier = Modifier.heightIn(min = 48.dp)
-                        )
-                    }
-                }
+                val profitPresets = listOf(
+                    DateRangePreset.TODAY to strings.today,
+                    DateRangePreset.THIS_WEEK to strings.thisWeek,
+                    DateRangePreset.THIS_MONTH to strings.thisMonth,
+                    DateRangePreset.ALL_TIME to strings.allTime,
+                    DateRangePreset.CUSTOM to strings.customRange
+                )
+                LiquidSegmentedPillBar(
+                    items = profitPresets,
+                    selectedItem = profitPresets.first { it.first == preset },
+                    onSelect = { (p, _) ->
+                        preset = p
+                        if (p == DateRangePreset.CUSTOM) showDatePicker = true
+                    },
+                    labelOf = { it.second },
+                    scrollable = true,
+                    equalWeight = false,
+                    containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                    activePillColor = MaterialTheme.colorScheme.primary,
+                    activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                    inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                    minItemHeight = 48.dp,
+                    itemPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
                 // Which orders to count scope chips
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -213,36 +254,45 @@ fun ManageRatesProfitTab(
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Row(
-                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        listOf(
-                            ProfitOrderScope.ALL_ACTIVE to strings.allOrdersExclCancelled,
-                            ProfitOrderScope.SENT_ONLY to strings.orderSentOnly,
-                            ProfitOrderScope.PAID_ONLY to strings.paymentReceivedOnly
-                        ).forEach { (scope, label) ->
-                            FilterChip(
-                                selected = profitScope == scope,
-                                onClick = { profitScope = scope },
-                                label = { Text(label) },
-                                modifier = Modifier.heightIn(min = 48.dp)
-                            )
-                        }
-                    }
+                    val scopes = listOf(
+                        ProfitOrderScope.ALL_ACTIVE to strings.allOrdersExclCancelled,
+                        ProfitOrderScope.SENT_ONLY to strings.orderSentOnly,
+                        ProfitOrderScope.PAID_ONLY to strings.paymentReceivedOnly
+                    )
+                    LiquidSegmentedPillBar(
+                        items = scopes,
+                        selectedItem = scopes.first { it.first == profitScope },
+                        onSelect = { (scope, _) -> profitScope = scope },
+                        labelOf = { it.second },
+                        scrollable = true,
+                        equalWeight = false,
+                        containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                        containerBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                        activePillColor = MaterialTheme.colorScheme.primary,
+                        activeTextColor = MaterialTheme.colorScheme.onPrimary,
+                        inactiveTextColor = MaterialTheme.colorScheme.onSurface,
+                        minItemHeight = 48.dp,
+                        itemPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 }
 
                 if (missingCostCount > 0 || profit.missingVendorOrCostLines > 0) {
-                    Surface(color = SaffronLight, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
+                    Surface(
+                        color = semanticColors.warningSurface,
+                        border = BorderStroke(1.dp, semanticColors.warningBorder),
+                        shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp)),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
                         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Warning, contentDescription = null, tint = Color(0xFF92400E), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Warning, contentDescription = null, tint = semanticColors.warningOnSurface, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
                             val msg = if (missingCostCount > 0) {
                                 strings.missingCostAlert(missingCostCount)
                             } else {
-                                "${profit.missingVendorOrCostLines} order item line(s) in this period are missing vendor or vendor cost."
+                                strings.common.missingVendorOrCostLines(profit.missingVendorOrCostLines)
                             }
-                            Text(msg, style = MaterialTheme.typography.bodySmall, color = Color(0xFF92400E))
+                            Text(msg, style = MaterialTheme.typography.bodySmall, color = semanticColors.warningOnSurface)
                         }
                     }
                 }
@@ -250,7 +300,7 @@ fun ManageRatesProfitTab(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     StatBox(
                         strings.totalOrdersLabel,
-                        "${profit.orderCount} (+${profit.freeSampleCount} free)",
+                        strings.common.ordersPlusFreeCount(profit.orderCount, profit.freeSampleCount),
                         MaterialTheme.colorScheme.surfaceVariant,
                         MaterialTheme.colorScheme.onSurface,
                         Modifier.weight(1f)
@@ -258,21 +308,38 @@ fun ManageRatesProfitTab(
                     StatBox(
                         strings.marginPercent,
                         String.format(Locale.getDefault(), "%.1f%%", profit.marginPercent),
-                        BasilGreenLight,
-                        BasilGreenDark,
-                        Modifier.weight(1f)
+                        semanticColors.successSurface,
+                        semanticColors.successOnSurface,
+                        Modifier.weight(1f),
+                        useOdometer = true
                     )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    StatBox(strings.totalSales, Formatters.formatINR(profit.totalSales), BasilGreenLight, BasilGreenDark, Modifier.weight(1f))
-                    StatBox(strings.totalVendorCost, Formatters.formatINR(profit.totalVendorCost), SaffronLight, Color(0xFF92400E), Modifier.weight(1f))
+                    StatBox(
+                        strings.totalSales,
+                        Formatters.formatINR(profit.totalSales),
+                        semanticColors.successSurface,
+                        semanticColors.successOnSurface,
+                        Modifier.weight(1f),
+                        useOdometer = true
+                    )
+                    StatBox(
+                        strings.totalVendorCost,
+                        Formatters.formatINR(profit.totalVendorCost),
+                        semanticColors.warningSurface,
+                        semanticColors.warningOnSurface,
+                        Modifier.weight(1f),
+                        useOdometer = true
+                    )
                 }
                 StatBox(
                     strings.netProfit,
                     Formatters.formatINR(profit.netProfit),
-                    if (profit.netProfit >= 0) BasilGreenLight else MaterialTheme.colorScheme.errorContainer,
-                    if (profit.netProfit >= 0) BasilGreenDark else MaterialTheme.colorScheme.error,
-                    Modifier.fillMaxWidth()
+                    if (profit.netProfit >= 0) semanticColors.successSurface else semanticColors.dangerSurface,
+                    if (profit.netProfit >= 0) semanticColors.successOnSurface else semanticColors.dangerOnSurface,
+                    Modifier.fillMaxWidth(),
+                    emphasized = true,
+                    useOdometer = true
                 )
 
                 Button(
@@ -280,31 +347,44 @@ fun ManageRatesProfitTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(48.dp)
+                        .liquidTactilePress(showTopHighlight = true)
+                        .liquidMagneticHover(enablePressScale = false)
                         .testTag("share_profit_jpg_btn")
                 ) {
-                    Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(strings.profitReportJpgBtn)
+                    Row(
+                        modifier = Modifier.liquidMagneticInnerParallax(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(strings.profitReportJpgBtn)
+                    }
                 }
             }
         }
 
+        // 1b. Visual Profit Trend Chart & Top-Selling Items Insights
+        ProfitInsightsSection(
+            orders = orders,
+            startMs = startMs,
+            endMs = endMs,
+            preset = preset,
+            scope = profitScope,
+            strings = strings
+        )
+
         // 2. Catalog, Rates Lock & Stock Control Header Card
-        Card(
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            shape = RoundedCornerShape(16.dp),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) {
-            Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        ArthFoodCard {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(strings.catalogItemsTitle, style = MaterialTheme.typography.titleMedium, color = BasilGreenDark)
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(strings.catalogItemsTitle, style = MaterialTheme.typography.titleMedium, color = semanticColors.accentText)
                         Text(
-                            if (lockedRates) strings.ratesLockedBanner else "Unlocked — tap + Add Item or edit items below",
+                            if (lockedRates) strings.common.ratesLockedSubtitle else strings.common.ratesUnlockedSubtitle,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -316,70 +396,78 @@ fun ManageRatesProfitTab(
                         },
                         modifier = Modifier
                             .heightIn(min = 48.dp)
+                            .liquidTactilePress(showTopHighlight = false)
                             .testTag("toggle_lock_rates_btn")
                     ) {
-                        Icon(
-                            imageVector = if (lockedRates) Icons.Default.LockOpen else Icons.Default.Lock,
+                        LiquidCrossfadeIcon(
+                            targetIcon = if (lockedRates) Icons.Default.LockOpen else Icons.Default.Lock,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            tint = LocalContentColor.current,
+                            iconSize = 18.dp
                         )
                         Spacer(Modifier.width(6.dp))
                         Text(if (lockedRates) strings.unlockToEdit else strings.lockRatesBtn)
                     }
                 }
 
-                Surface(color = BasilGreenLight, shape = RoundedCornerShape(10.dp), modifier = Modifier.fillMaxWidth()) {
-                    Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Default.Info, contentDescription = null, tint = BasilGreenDark, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.ratesOnlyNewOrdersNotice, style = MaterialTheme.typography.bodySmall, color = BasilGreenDark)
-                    }
-                }
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(strings.stockTrackingToggle, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                    Switch(checked = stockTracking, onCheckedChange = onToggleStockTracking)
+                    LiquidSwitch(checked = stockTracking, onCheckedChange = onToggleStockTracking)
                 }
             }
         }
 
         // 3. Add / Edit Catalog Item Card (when unlocked)
         if (!lockedRates) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(1.dp, BasilGreen.copy(alpha = 0.4f))
-            ) {
+            ArthFoodCard(emphasized = true) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         if (editingItem != null) "${strings.edit}: ${editingItem!!.name}" else strings.addItem,
                         style = MaterialTheme.typography.titleSmall,
-                        color = BasilGreenDark
+                        color = semanticColors.accentText
                     )
                     OutlinedTextField(
                         value = itemName,
-                        onValueChange = { itemName = it; itemNameErr = null },
-                        label = { Text(strings.itemName) },
-                        isError = itemNameErr != null,
-                        supportingText = itemNameErr?.let { err -> { Text(err) } },
+                        onValueChange = { itemName = it },
+                        label = { Text("${strings.itemName} *") },
+                        isError = itemNameState.visibleError != null,
+                        supportingText = fieldSupportingContent(error = itemNameState.visibleError),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = itemNameState.touched && itemNameState.isValid && itemName.isNotBlank()
+                            )
+                        },
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .markTouchedOnBlur { itemNameTouched = true }
+                            .testTag("catalog_item_name_field")
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedTextField(
                             value = sellPrice,
-                            onValueChange = { sellPrice = it; sellPriceErr = null },
-                            label = { Text(strings.sellingPricePerKg) },
-                            isError = sellPriceErr != null,
-                            supportingText = sellPriceErr?.let { err -> { Text(err) } },
+                            onValueChange = { sellPrice = it },
+                            label = { Text("${strings.sellingPricePerKg} *") },
+                            isError = sellPriceState.visibleError != null,
+                            supportingText = fieldSupportingContent(error = sellPriceState.visibleError),
+                            trailingIcon = {
+                                ValidatedTrailingIcon(
+                                    showSuccess = sellPriceState.touched && sellPriceState.isValid && sellPrice.isNotBlank()
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier
+                                .weight(1f)
+                                .markTouchedOnBlur { sellPriceTouched = true }
+                                .testTag("catalog_sell_price_field")
                         )
                         OutlinedTextField(
                             value = vendorCost,
                             onValueChange = { vendorCost = it },
-                            label = { Text(strings.vendorCostPerKg) },
+                            label = { Text("${strings.vendorCostPerKg} (optional)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -391,7 +479,7 @@ fun ManageRatesProfitTab(
                         OutlinedTextField(
                             value = vendorName,
                             onValueChange = { vendorName = it; selectedVendorId = null },
-                            label = { Text(strings.vendorNameLabel) },
+                            label = { Text("${strings.vendorNameLabel} (optional)") },
                             singleLine = true,
                             modifier = Modifier.weight(1f)
                         )
@@ -399,18 +487,22 @@ fun ManageRatesProfitTab(
                             androidx.compose.foundation.layout.Box {
                                 OutlinedButton(
                                     onClick = { showVendorDropdown = true },
-                                    modifier = Modifier.heightIn(min = 48.dp)
+                                    modifier = Modifier
+                                        .heightIn(min = 48.dp)
+                                        .liquidTactilePress(showTopHighlight = false)
                                 ) {
-                                    Text("Pick")
+                                    Text(strings.common.pickVendorBtn)
                                     Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
                                 }
-                                DropdownMenu(
+                                LiquidOriginMenu(
                                     expanded = showVendorDropdown,
-                                    onDismissRequest = { showVendorDropdown = false }
+                                    onDismissRequest = { showVendorDropdown = false },
+                                    preferEndAligned = true
                                 ) {
                                     vendors.forEach { v ->
-                                        DropdownMenuItem(
-                                            text = { Text(v.name) },
+                                        LiquidOriginMenuItem(
+                                            text = v.name,
+                                            selected = selectedVendorId == v.id,
                                             onClick = {
                                                 selectedVendorId = v.id
                                                 vendorName = v.name
@@ -426,7 +518,7 @@ fun ManageRatesProfitTab(
                     // Per-item Track Stock toggle
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                         Text(strings.trackStockPerItem, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
-                        Switch(checked = itemTrackStock, onCheckedChange = { itemTrackStock = it })
+                        LiquidSwitch(checked = itemTrackStock, onCheckedChange = { itemTrackStock = it })
                     }
 
                     if (stockTracking || itemTrackStock) {
@@ -453,7 +545,8 @@ fun ManageRatesProfitTab(
                     // Collapsible Pack prices (optional)
                     Surface(
                         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                        shape = RoundedCornerShape(12.dp),
+                        shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp)),
+                        border = arthFoodAlphaBorder(),
                         modifier = Modifier
                             .fillMaxWidth()
                             .clickable { showPackOverrides = !showPackOverrides }
@@ -463,16 +556,18 @@ fun ManageRatesProfitTab(
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(strings.packPricesOptional, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f))
-                            Icon(
-                                imageVector = if (showPackOverrides) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = null
+                            LiquidCrossfadeIcon(
+                                targetIcon = if (showPackOverrides) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = null,
+                                tint = LocalContentColor.current,
+                                iconSize = 22.dp
                             )
                         }
                     }
                     AnimatedVisibility(visible = showPackOverrides) {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
-                                "Leave blank to auto-calculate from ₹/kg rate.",
+                                strings.common.packOverrideBlankHint,
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -498,23 +593,19 @@ fun ManageRatesProfitTab(
                         if (editingItem != null) {
                             OutlinedButton(
                                 onClick = { resetItemForm() },
-                                modifier = Modifier.weight(1f).height(48.dp)
-                            ) { Text(strings.cancelOrder) }
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(48.dp)
+                                    .liquidTactilePress(showTopHighlight = false)
+                            ) { Text(strings.discardEdit) }
                         }
                         Button(
                             onClick = {
                                 val sell = sellPrice.toDoubleOrNull() ?: 0.0
                                 val cost = vendorCost.toDoubleOrNull() ?: 0.0
-                                var valid = true
-                                if (itemName.isBlank()) {
-                                    itemNameErr = "Enter item name"
-                                    valid = false
-                                }
-                                if (sell <= 0.0) {
-                                    sellPriceErr = "Rate must be > ₹0"
-                                    valid = false
-                                }
-                                if (valid) {
+                                itemNameTouched = true
+                                sellPriceTouched = true
+                                if (itemNameState.isValid && sellPriceState.isValid) {
                                     val overrideJson = buildPackOverrideJson(packPriceInputs)
                                     onSaveCatalogItem(
                                         CatalogItem(
@@ -536,11 +627,18 @@ fun ManageRatesProfitTab(
                             modifier = Modifier
                                 .weight(1.4f)
                                 .height(48.dp)
+                                .liquidTactilePress(showTopHighlight = true)
+                                .liquidMagneticHover(enablePressScale = false)
                                 .testTag("save_catalog_item_btn")
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(if (editingItem != null) strings.saveChanges else strings.addItem)
+                            Row(
+                                modifier = Modifier.liquidMagneticInnerParallax(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(if (editingItem != null) strings.saveChanges else strings.addItem)
+                            }
                         }
                     }
                 }
@@ -554,16 +652,17 @@ fun ManageRatesProfitTab(
             val overrides = remember(item.packPriceOverridesJson) {
                 CatalogItem.parsePackOverrides(item.packPriceOverridesJson)
             }
-            Surface(
-                shape = RoundedCornerShape(14.dp),
-                color = MaterialTheme.colorScheme.surface,
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = if (isLowStock) MaterialTheme.colorScheme.error.copy(alpha = 0.6f) else MaterialTheme.colorScheme.outlineVariant
-                ),
+            var itemMenuOpen by remember(item.id) { mutableStateOf(false) }
+            ArthFoodCard(
+                cornerRadius = 16.dp,
+                border = if (isLowStock) {
+                    BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.55f))
+                } else {
+                    null
+                },
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Row(
@@ -572,50 +671,75 @@ fun ManageRatesProfitTab(
                             ) {
                                 Text(item.name, style = MaterialTheme.typography.titleSmall)
                                 if (isLowStock) {
-                                    Surface(color = MaterialTheme.colorScheme.errorContainer, shape = RoundedCornerShape(6.dp)) {
+                                    Surface(
+                                        color = semanticColors.dangerSurface,
+                                        shape = RoundedCornerShape(concentricCornerRadius(16.dp, 10.dp))
+                                    ) {
                                         Text(
                                             strings.lowStockBadge,
                                             style = MaterialTheme.typography.labelSmall,
                                             fontWeight = FontWeight.Bold,
-                                            color = MaterialTheme.colorScheme.error,
+                                            color = semanticColors.dangerOnSurface,
                                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                         )
                                     }
                                 }
                             }
                             Text(
-                                "Sell ${Formatters.formatINR(item.sellingPricePerKg)}/kg • Cost ${Formatters.formatINR(item.vendorCostPerKg)}/kg" +
-                                    if (item.vendorName.isNotBlank()) " • ${item.vendorName}" else "",
+                                strings.common.itemRatesSummary(
+                                    Formatters.formatINR(item.sellingPricePerKg),
+                                    Formatters.formatINR(item.vendorCostPerKg),
+                                    item.vendorName
+                                ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
 
                         if (!lockedRates) {
-                            IconButton(
-                                onClick = {
-                                    editingItem = item
-                                    itemName = item.name
-                                    sellPrice = item.sellingPricePerKg.toString()
-                                    vendorCost = item.vendorCostPerKg.toString()
-                                    selectedVendorId = item.vendorId
-                                    vendorName = item.vendorName
-                                    itemTrackStock = item.trackStock
-                                    stockGrams = item.stockGrams.toString()
-                                    lowAlertGrams = item.lowStockThresholdGrams.toString()
-                                    packPriceInputs.clear()
-                                    CatalogItem.parsePackOverrides(item.packPriceOverridesJson).forEach { (g, price) ->
-                                        packPriceInputs[g] = price.toString()
-                                    }
-                                    showPackOverrides = packPriceInputs.isNotEmpty()
-                                    itemNameErr = null
-                                    sellPriceErr = null
+                            androidx.compose.foundation.layout.Box {
+                                IconButton(onClick = { itemMenuOpen = true }) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "Item actions")
                                 }
-                            ) {
-                                Icon(Icons.Default.Edit, contentDescription = "Edit Item")
-                            }
-                            IconButton(onClick = { pendingDeleteItem = item }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Delete Item")
+                                LiquidOriginMenu(
+                                    expanded = itemMenuOpen,
+                                    onDismissRequest = { itemMenuOpen = false },
+                                    preferEndAligned = true
+                                ) {
+                                    LiquidOriginMenuItem(
+                                        text = strings.edit,
+                                        leadingIcon = Icons.Default.Edit,
+                                        onClick = {
+                                            itemMenuOpen = false
+                                            editingItem = item
+                                            itemName = item.name
+                                            sellPrice = item.sellingPricePerKg.toString()
+                                            vendorCost = item.vendorCostPerKg.toString()
+                                            selectedVendorId = item.vendorId
+                                            vendorName = item.vendorName
+                                            itemTrackStock = item.trackStock
+                                            stockGrams = item.stockGrams.toString()
+                                            lowAlertGrams = item.lowStockThresholdGrams.toString()
+                                            packPriceInputs.clear()
+                                            CatalogItem.parsePackOverrides(item.packPriceOverridesJson).forEach { (g, price) ->
+                                                packPriceInputs[g] = price.toString()
+                                            }
+                                            showPackOverrides = packPriceInputs.isNotEmpty()
+                                            itemNameTouched = false
+                                            sellPriceTouched = false
+                                        }
+                                    )
+                                    LiquidOriginMenuDivider()
+                                    LiquidOriginMenuItem(
+                                        text = strings.common.removeBtn,
+                                        leadingIcon = Icons.Default.Delete,
+                                        isDestructive = true,
+                                        onClick = {
+                                            itemMenuOpen = false
+                                            pendingDeleteItem = item
+                                        }
+                                    )
+                                }
                             }
                         }
                     }
@@ -626,7 +750,10 @@ fun ManageRatesProfitTab(
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             overrides.entries.sortedBy { it.key }.forEach { (g, price) ->
-                                Surface(color = MaterialTheme.colorScheme.surfaceVariant, shape = RoundedCornerShape(8.dp)) {
+                                Surface(
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                    shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp))
+                                ) {
                                     Text(
                                         "${Formatters.formatGrams(g)}: ${Formatters.formatINR(price)}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
@@ -648,23 +775,25 @@ fun ManageRatesProfitTab(
                                 Icon(
                                     Icons.Default.Inventory2,
                                     contentDescription = null,
-                                    tint = if (isLowStock) MaterialTheme.colorScheme.error else BasilGreenDark,
+                                    tint = if (isLowStock) semanticColors.dangerAccentText else semanticColors.accentText,
                                     modifier = Modifier.size(16.dp)
                                 )
                                 Text(
                                     "${strings.availableStockLabel}: ${Formatters.formatGrams(item.stockGrams)}",
                                     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
                                     fontWeight = FontWeight.SemiBold,
-                                    color = if (isLowStock) MaterialTheme.colorScheme.error else BasilGreenDark
+                                    color = if (isLowStock) semanticColors.dangerAccentText else semanticColors.accentText
                                 )
                             }
                             FilledTonalButton(
                                 onClick = {
                                     restockTarget = item
                                     restockDeltaText = ""
-                                    restockErr = null
+                                    restockTouched = false
                                 },
-                                modifier = Modifier.heightIn(min = 40.dp)
+                                modifier = Modifier
+                                    .heightIn(min = 48.dp)
+                                    .liquidTactilePress(showTopHighlight = false)
                             ) {
                                 Text(strings.addStockBtn, style = MaterialTheme.typography.labelMedium)
                             }
@@ -678,7 +807,7 @@ fun ManageRatesProfitTab(
     // Quick Restock Modal
     restockTarget?.let { target ->
         AlertDialog(
-            onDismissRequest = { restockTarget = null; restockErr = null },
+            onDismissRequest = { restockTarget = null; restockTouched = false },
             title = { Text("${strings.addStockBtn}: ${target.name}") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -693,49 +822,62 @@ fun ManageRatesProfitTab(
                                 onClick = {
                                     val cur = restockDeltaText.toIntOrNull() ?: 0
                                     restockDeltaText = (cur + delta).toString()
-                                    restockErr = null
                                 },
-                                modifier = Modifier.weight(1f).heightIn(min = 44.dp)
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .liquidTactilePress(showTopHighlight = false)
                             ) { Text(lbl, style = MaterialTheme.typography.labelSmall) }
                         }
                     }
                     OutlinedTextField(
                         value = restockDeltaText,
-                        onValueChange = { restockDeltaText = it.filter { c -> c.isDigit() }; restockErr = null },
-                        label = { Text("Add Weight (grams)") },
-                        isError = restockErr != null,
-                        supportingText = restockErr?.let { err -> { Text(err) } },
+                        onValueChange = { restockDeltaText = it.filter { c -> c.isDigit() } },
+                        label = { Text(strings.common.addWeightGramsRequired) },
+                        isError = restockState.visibleError != null,
+                        supportingText = fieldSupportingContent(error = restockState.visibleError),
+                        trailingIcon = {
+                            ValidatedTrailingIcon(
+                                showSuccess = restockState.touched && restockState.isValid && restockDeltaText.isNotBlank()
+                            )
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                         singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .markTouchedOnBlur { restockTouched = true }
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = {
-                    val delta = restockDeltaText.toIntOrNull()
-                    if (delta == null || delta <= 0) {
-                        restockErr = "Enter grams > 0"
-                    } else {
-                        onAddStockToItem(target.id, delta)
-                        restockTarget = null
-                        restockErr = null
-                    }
-                }) { Text(strings.saveChanges) }
+                Button(
+                    onClick = {
+                        val delta = restockDeltaText.toIntOrNull()
+                        if (delta == null || delta <= 0) {
+                            restockTouched = true
+                        } else {
+                            onAddStockToItem(target.id, delta)
+                            restockTarget = null
+                            restockTouched = false
+                        }
+                    },
+                    modifier = Modifier.liquidTactilePress(showTopHighlight = true)
+                ) { Text(strings.saveChanges) }
             },
             dismissButton = {
-                TextButton(onClick = { restockTarget = null; restockErr = null }) { Text(strings.close) }
+                TextButton(onClick = { restockTarget = null; restockTouched = false }) { Text(strings.close) }
             }
         )
     }
 
     pendingDeleteItem?.let { target ->
         ConfirmDialog(
-            title = "Remove ${target.name}?",
-            message = "This removes the item from your catalog. Existing saved orders keep their historical item rates and vendor.",
-            confirmLabel = "Remove",
+            title = strings.common.removeItemTitle(target.name),
+            message = strings.common.removeItemMessage,
+            confirmLabel = strings.common.removeBtn,
             dismissLabel = strings.close,
             isDestructive = true,
+            holdHint = strings.common.holdToConfirmHint,
             onConfirm = {
                 onDeleteCatalogItem(target.id)
                 if (editingItem?.id == target.id) resetItemForm()
@@ -781,21 +923,38 @@ private fun buildPackOverrideJson(inputs: Map<Int, String>): String {
 }
 
 @Composable
-private fun StatBox(title: String, value: String, bg: Color, fg: Color, modifier: Modifier = Modifier) {
+private fun StatBox(
+    title: String,
+    value: String,
+    bg: Color,
+    fg: Color,
+    modifier: Modifier = Modifier,
+    emphasized: Boolean = false,
+    useOdometer: Boolean = false
+) {
     Surface(
         color = bg,
-        shape = RoundedCornerShape(12.dp),
-        border = BorderStroke(1.dp, fg.copy(alpha = 0.15f)),
+        shape = RoundedCornerShape(concentricCornerRadius(16.dp, 6.dp)),
+        border = if (emphasized) BorderStroke(1.dp, fg.copy(alpha = 0.25f)) else null,
         modifier = modifier
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(title, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.85f))
-            Text(
-                value,
-                style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
-                fontWeight = FontWeight.Bold,
-                color = fg
-            )
+        Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(title, style = MaterialTheme.typography.labelSmall, color = fg.copy(alpha = 0.88f))
+            if (useOdometer) {
+                LiquidNumberOdometer(
+                    formattedText = value,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = fg
+                )
+            } else {
+                Text(
+                    value,
+                    style = MaterialTheme.typography.titleMedium.copy(fontFeatureSettings = "tnum"),
+                    fontWeight = FontWeight.Bold,
+                    color = fg
+                )
+            }
         }
     }
 }

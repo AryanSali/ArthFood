@@ -129,3 +129,18 @@ interface VendorPaymentDao {
     @Query("DELETE FROM vendor_payments WHERE id = :id")
     suspend fun deleteById(id: Long)
 }
+
+@Dao
+interface CustomerPaymentDao {
+    @Query("SELECT * FROM customer_payments ORDER BY paymentDate DESC")
+    fun observeAll(): Flow<List<CustomerPaymentEntity>>
+
+    @Query("SELECT * FROM customer_payments ORDER BY paymentDate DESC")
+    suspend fun getAllOnce(): List<CustomerPaymentEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(payment: CustomerPaymentEntity): Long
+
+    @Query("DELETE FROM customer_payments WHERE id = :id")
+    suspend fun deleteById(id: Long)
+}

@@ -1,5 +1,6 @@
 package com.example.util
 
+import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -8,12 +9,23 @@ import kotlin.math.round
 object Formatters {
     private val inLocale = Locale("en", "IN")
 
-    private val dateFormat: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
-    }
+    private fun threadLocalDateFormat(pattern: String, locale: Locale = Locale.ENGLISH): ThreadLocal<SimpleDateFormat> =
+        object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat(pattern, locale)
+        }
 
-    private val dateTimeFormat: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
-        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd MMM yyyy, hh:mm a", Locale.ENGLISH)
+    // SimpleDateFormat and DecimalFormat are not thread-safe, so each thread gets its own cached instance.
+    private val dateFormat = threadLocalDateFormat("dd MMM yyyy")
+    private val dateTimeFormat = threadLocalDateFormat("dd MMM yyyy, hh:mm a")
+    private val dayMonthFormat = threadLocalDateFormat("dd MMM")
+    private val monthYearFormat = threadLocalDateFormat("MMM yy")
+    private val fileDateStampFormat = threadLocalDateFormat("yyyy-MM-dd")
+    private val monthKeyFormat = threadLocalDateFormat("yyyy-MM")
+
+    private val localizedDateFormat: ThreadLocal<Pair<Locale, SimpleDateFormat>> = ThreadLocal()
+
+    private val compactNumberFormat: ThreadLocal<DecimalFormat> = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat = DecimalFormat("#,##0.##")
     }
 
     fun round2(value: Double): Double = round(value * 100.0) / 100.0
@@ -39,9 +51,33 @@ object Formatters {
         return "$groupedRest,$lastThree"
     }
 
+    fun formatCompactNumber(value: Double): String = compactNumberFormat.get()!!.format(value)
+
     fun formatDate(millis: Long): String = dateFormat.get()!!.format(Date(millis))
 
+    fun formatDateLocalized(millis: Long): String {
+        val currentLocale = Locale.getDefault()
+        val cached = localizedDateFormat.get()
+        val formatter = if (cached != null && cached.first == currentLocale) {
+            cached.second
+        } else {
+            SimpleDateFormat("dd MMM yyyy", currentLocale).also {
+                localizedDateFormat.set(currentLocale to it)
+            }
+        }
+        return formatter.format(Date(millis))
+    }
+
     fun formatDateTime(millis: Long): String = dateTimeFormat.get()!!.format(Date(millis))
+
+    fun formatDayMonth(millis: Long): String = dayMonthFormat.get()!!.format(Date(millis))
+
+    fun formatMonthYear(millis: Long): String = monthYearFormat.get()!!.format(Date(millis))
+
+    fun formatFileDateStamp(millis: Long = System.currentTimeMillis()): String =
+        fileDateStampFormat.get()!!.format(Date(millis))
+
+    fun formatMonthKey(millis: Long): String = monthKeyFormat.get()!!.format(Date(millis))
 
     fun formatGrams(grams: Int): String {
         return if (grams >= 1000 && grams % 1000 == 0) {

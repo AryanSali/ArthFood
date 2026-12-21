@@ -111,3 +111,22 @@ data class VendorPaymentEntity(
     val mode: String,
     val note: String
 )
+
+@Entity(
+    tableName = "customer_payments",
+    indices = [
+        Index(value = ["orderId"]),
+        Index(value = ["customerKey"])
+    ]
+)
+data class CustomerPaymentEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val orderId: Long,
+    val invoiceNumber: String,
+    val customerKey: String,
+    val customerName: String,
+    val amount: Double,
+    val paymentDate: Long,
+    val mode: String,
+    val note: String
+)

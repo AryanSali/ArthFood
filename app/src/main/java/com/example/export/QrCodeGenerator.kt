@@ -8,8 +8,13 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.google.zxing.qrcode.decoder.ErrorCorrectionLevel
+import java.net.URLEncoder
+import java.util.Locale
 
 object QrCodeGenerator {
+
+    private fun urlEncodeUtf8(value: String): String =
+        URLEncoder.encode(value, Charsets.UTF_8.name()).replace("+", "%20")
 
     fun generateQrBitmap(
         content: String,
@@ -59,6 +64,33 @@ object QrCodeGenerator {
             "https://wa.me/$digits"
         } else {
             "https://wa.me/$digits?text=${Uri.encode(message)}"
+        }
+    }
+
+    fun buildUpiPaymentUri(
+        upiId: String,
+        payeeName: String,
+        amount: Double,
+        note: String = ""
+    ): String {
+        val cleanUpi = upiId.trim()
+        if (cleanUpi.isBlank()) return ""
+        val cleanName = payeeName.trim().ifBlank { "ArthFood Kitchen" }
+        return buildString {
+            append("upi://pay?pa=")
+            append(urlEncodeUtf8(cleanUpi))
+            append("&pn=")
+            append(urlEncodeUtf8(cleanName))
+            if (amount > 0.0) {
+                append("&am=")
+                append(String.format(Locale.US, "%.2f", amount))
+            }
+            append("&cu=INR")
+            val cleanNote = note.trim()
+            if (cleanNote.isNotBlank()) {
+                append("&tn=")
+                append(urlEncodeUtf8(cleanNote))
+            }
         }
     }
 

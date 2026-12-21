@@ -7,9 +7,6 @@ import com.example.data.model.ProfitSummary
 import com.example.data.model.VendorPayableSummary
 import com.example.util.Formatters
 import java.io.OutputStream
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.zip.ZipEntry
 import java.util.zip.ZipOutputStream
 
@@ -23,14 +20,13 @@ import java.util.zip.ZipOutputStream
  */
 object ExcelXlsxExporter {
 
-    private val dateFmt = SimpleDateFormat("dd MMM yyyy", Locale.ENGLISH)
-
     fun writeWorkbook(
         output: OutputStream,
         orders: List<OrderRecord>,
         profitSummary: ProfitSummary,
         vendorPayables: List<VendorPayableSummary>,
-        dateRangeLabel: String = "All Time"
+        dateRangeLabel: String = "All Time",
+        onProgress: (Float) -> Unit = {}
     ) {
         val ordersRows = buildOrdersRows(orders)
         val itemBreakdownRows = buildItemBreakdownRows(orders)
@@ -44,10 +40,15 @@ object ExcelXlsxExporter {
             addEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelsXml())
             addEntry(zip, "xl/styles.xml", stylesXml())
             addEntry(zip, "xl/worksheets/sheet1.xml", sheetXml(ordersRows, listOf(16, 14, 22, 15, 28, 14, 12, 12, 14, 14, 14, 10, 10, 11)))
+            onProgress(0.45f)
             addEntry(zip, "xl/worksheets/sheet2.xml", sheetXml(itemBreakdownRows, listOf(16, 14, 24, 12, 8, 14, 14, 13, 14)))
+            onProgress(0.65f)
             addEntry(zip, "xl/worksheets/sheet3.xml", sheetXml(profitRows, listOf(26, 14, 16, 16, 16, 14)))
+            onProgress(0.82f)
             addEntry(zip, "xl/worksheets/sheet4.xml", sheetXml(vendorRows, listOf(24, 16, 16, 16)))
+            onProgress(0.95f)
         }
+        onProgress(1.0f)
     }
 
     private fun buildOrdersRows(orders: List<OrderRecord>): List<List<Any>> {
@@ -65,7 +66,7 @@ object ExcelXlsxExporter {
             rows.add(
                 listOf(
                     o.invoiceNumber,
-                    dateFmt.format(Date(o.createdAt)),
+                    Formatters.formatDate(o.createdAt),
                     o.customerName,
                     o.customerPhone,
                     o.customerAddress,
@@ -97,7 +98,7 @@ object ExcelXlsxExporter {
                 rows.add(
                     listOf(
                         o.invoiceNumber,
-                        dateFmt.format(Date(o.createdAt)),
+                        Formatters.formatDate(o.createdAt),
                         li.itemName,
                         Formatters.formatGrams(li.packGrams),
                         li.quantity,
