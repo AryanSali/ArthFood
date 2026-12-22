@@ -779,12 +779,8 @@ fun OrderCard(
 
                                         FilledTonalButton(
                                             onClick = {
-                                                if (order.customerPhone.isBlank()) {
-                                                    showToast?.invoke(strings.workflow.noPhoneForReminder, ToastTone.WARNING)
-                                                } else {
-                                                    val msg = OrderPackingHelper.buildPaymentReminderMessage(order, profile, strings)
-                                                    openWhatsAppMessage(context, order.customerPhone, msg, showToast, strings)
-                                                }
+                                                val msg = OrderPackingHelper.buildPaymentReminderMessage(order, profile, strings)
+                                                openWhatsAppMessage(context, order.customerPhone, msg, showToast, strings)
                                             },
                                             contentPadding = PaddingValues(horizontal = 12.dp),
                                             modifier = Modifier

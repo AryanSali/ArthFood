@@ -59,11 +59,23 @@ object QrCodeGenerator {
 
     fun buildWhatsAppUrl(phone: String, message: String = ""): String {
         val digits = normalizePhoneForUrl(phone)
-        if (digits.isBlank()) return "https://wa.me/"
-        return if (message.isBlank()) {
-            "https://wa.me/$digits"
-        } else {
-            "https://wa.me/$digits?text=${Uri.encode(message)}"
+        val encoded = if (message.isBlank()) "" else urlEncodeUtf8(message)
+        return when {
+            digits.isBlank() && encoded.isBlank() -> "https://wa.me/"
+            digits.isBlank() -> "https://wa.me/?text=$encoded"
+            encoded.isBlank() -> "https://wa.me/$digits"
+            else -> "https://wa.me/$digits?text=$encoded"
+        }
+    }
+
+    fun buildWhatsAppDirectUrl(phone: String, message: String = ""): String {
+        val digits = normalizePhoneForUrl(phone)
+        val encoded = if (message.isBlank()) "" else urlEncodeUtf8(message)
+        return when {
+            digits.isBlank() && encoded.isBlank() -> "whatsapp://send"
+            digits.isBlank() -> "whatsapp://send?text=$encoded"
+            encoded.isBlank() -> "whatsapp://send?phone=$digits"
+            else -> "whatsapp://send?phone=$digits&text=$encoded"
         }
     }
 

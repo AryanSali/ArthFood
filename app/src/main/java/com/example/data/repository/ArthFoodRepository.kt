@@ -851,6 +851,7 @@ class ArthFoodRepository(
         startMs: Long = 0L,
         endMs: Long = Long.MAX_VALUE,
         dateLabel: String = "All Time",
+        vendorTracking: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ): File = withContext(Dispatchers.IO) {
         onProgress(0.08f)
@@ -861,18 +862,22 @@ class ArthFoodRepository(
         val filteredOrders = allOrders.filter { it.createdAt in startMs..endMs }
         onProgress(0.18f)
         val profitSummary = computeProfitSummary(allOrders, startMs, endMs, ProfitOrderScope.ALL_ACTIVE)
-        val vendorsList = vendorDao.getAllOnce().map { Vendor(it.id, it.name, it.phone, it.notes) }
-        val catalogList = catalogDao.getAllOnce().map {
-            CatalogItem(
-                it.id, it.name, it.sellingPricePerKg, it.vendorCostPerKg,
-                it.vendorId, it.vendorName, it.stockGrams, it.lowStockThresholdGrams,
-                it.trackStock, it.packPriceOverridesJson, it.isActive
-            )
+        val vendorPayables = if (vendorTracking) {
+            val vendorsList = vendorDao.getAllOnce().map { Vendor(it.id, it.name, it.phone, it.notes) }
+            val catalogList = catalogDao.getAllOnce().map {
+                CatalogItem(
+                    it.id, it.name, it.sellingPricePerKg, it.vendorCostPerKg,
+                    it.vendorId, it.vendorName, it.stockGrams, it.lowStockThresholdGrams,
+                    it.trackStock, it.packPriceOverridesJson, it.isActive
+                )
+            }
+            val paymentsList = vendorPaymentDao.getAllOnce().map {
+                VendorPayment(it.id, it.vendorId, it.vendorName, it.amount, it.paymentDate, it.mode, it.note)
+            }
+            computeVendorPayables(vendorsList, catalogList, allOrders, paymentsList, startMs, endMs)
+        } else {
+            emptyList()
         }
-        val paymentsList = vendorPaymentDao.getAllOnce().map {
-            VendorPayment(it.id, it.vendorId, it.vendorName, it.amount, it.paymentDate, it.mode, it.note)
-        }
-        val vendorPayables = computeVendorPayables(vendorsList, catalogList, allOrders, paymentsList, startMs, endMs)
         onProgress(0.30f)
 
         FileOutputStream(file).use { out ->
@@ -882,6 +887,7 @@ class ArthFoodRepository(
                 profitSummary = profitSummary,
                 vendorPayables = vendorPayables,
                 dateRangeLabel = dateLabel,
+                vendorTracking = vendorTracking,
                 onProgress = { sheetPct ->
                     onProgress(0.30f + sheetPct * 0.70f)
                 }

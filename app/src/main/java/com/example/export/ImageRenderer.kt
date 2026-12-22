@@ -494,7 +494,8 @@ object ImageRenderer {
         summary: ProfitSummary,
         dateLabel: String,
         profile: BusinessProfile,
-        invoiceLang: AppLanguage
+        invoiceLang: AppLanguage,
+        vendorTracking: Boolean = true
     ): Bitmap {
         val s = StringsRepo.get(invoiceLang)
         val width = 1080
@@ -562,7 +563,8 @@ object ImageRenderer {
             ink
         )
         drawMetricCard(s.totalSales, formatMoney(summary.totalSales), basilSoft, basilDark)
-        drawMetricCard(s.totalVendorCost, formatMoney(summary.totalVendorCost), saffronSoft, Color.parseColor("#92400E"))
+        val costLabel = if (vendorTracking) s.totalVendorCost else s.common.productionCostLabel
+        drawMetricCard(costLabel, formatMoney(summary.totalVendorCost), saffronSoft, Color.parseColor("#92400E"))
         drawMetricCard(
             s.netProfit,
             formatMoney(summary.netProfit),

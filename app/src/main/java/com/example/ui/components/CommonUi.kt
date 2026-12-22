@@ -1,9 +1,12 @@
 package com.example.ui.components
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
@@ -273,6 +276,128 @@ fun LiquidCopyButton(
     }
 }
 
+private tailrec fun Context.findActivityHost(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivityHost()
+    else -> null
+}
+
+private fun Intent.ensureNewTaskIfNeeded(context: Context): Intent = apply {
+    if (context !is Activity) {
+        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+}
+
+private fun Context.canResolveIntent(intent: Intent): Boolean {
+    return runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            packageManager.resolveActivity(intent, PackageManager.ResolveInfoFlags.of(0L)) != null
+        } else {
+            @Suppress("DEPRECATION")
+            packageManager.resolveActivity(intent, 0) != null
+        }
+    }.getOrDefault(false)
+}
+
+fun shareReminderText(
+    context: Context,
+    message: String,
+    chooserTitle: String,
+    onShowToast: ((String, ToastTone) -> Unit)? = null,
+    strings: AppStrings? = null,
+    toastMessage: String? = null,
+    toastTone: ToastTone = ToastTone.INFO
+) {
+    if (message.isNotBlank()) {
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText(chooserTitle, message))
+        }
+    }
+    val launchContext: Context = context.findActivityHost() ?: context
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, chooserTitle)
+        putExtra(Intent.EXTRA_TEXT, message)
+    }
+    val chooser = Intent.createChooser(sendIntent, chooserTitle).ensureNewTaskIfNeeded(launchContext)
+    val launched = runCatching { launchContext.startActivity(chooser) }
+        .onFailure { Log.w("ShareHelper", "Share chooser failed", it) }
+        .isSuccess
+    if (launched) {
+        val feedback = toastMessage
+            ?: strings?.workflow?.remindSharedNoPhone?.takeIf { it.isNotBlank() }
+            ?: strings?.workflow?.noPhoneForReminder
+            ?: "Reminder copied — choose an app to share"
+        onShowToast?.invoke(feedback, toastTone)
+    } else {
+        val msg = strings?.common?.whatsappNotAvailableToast ?: "WhatsApp not available"
+        onShowToast?.invoke(msg, ToastTone.WARNING)
+    }
+}
+
+fun shareTextToWhatsAppOrApps(
+    context: Context,
+    message: String,
+    chooserTitle: String,
+    onShowToast: ((String, ToastTone) -> Unit)? = null,
+    strings: AppStrings? = null
+) {
+    if (message.isNotBlank()) {
+        runCatching {
+            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+            clipboard?.setPrimaryClip(ClipData.newPlainText(chooserTitle, message))
+        }
+    }
+
+    val launchContext: Context = context.findActivityHost() ?: context
+    val baseSendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, chooserTitle)
+        putExtra(Intent.EXTRA_TEXT, message)
+    }
+
+    // Use Android's official ACTION_SEND contract instead of whatsapp://send?text= without phone,
+    // which fails or exits on many WhatsApp / OEM builds when no recipient phone is supplied.
+    val whatsAppPackages = listOf("com.whatsapp", "com.whatsapp.w4b")
+    val availableWhatsAppPackages = whatsAppPackages.filter { pkg ->
+        launchContext.canResolveIntent(Intent(baseSendIntent).setPackage(pkg))
+    }
+
+    if (availableWhatsAppPackages.size == 1) {
+        val pkg = availableWhatsAppPackages.first()
+        val targetedIntent = Intent(baseSendIntent)
+            .setPackage(pkg)
+            .ensureNewTaskIfNeeded(launchContext)
+        val launchedWhatsApp = runCatching { launchContext.startActivity(targetedIntent) }
+            .onFailure { Log.w("ShareHelper", "Direct WhatsApp share failed for $pkg", it) }
+            .isSuccess
+        if (launchedWhatsApp) {
+            val successMsg = strings?.workflow?.packingSharedToast?.takeIf { it.isNotBlank() }
+                ?: strings?.common?.copiedToast?.invoke(chooserTitle)
+            if (!successMsg.isNullOrBlank()) {
+                onShowToast?.invoke(successMsg, ToastTone.SUCCESS)
+            }
+            return
+        }
+    }
+
+    val chooser = Intent.createChooser(baseSendIntent, chooserTitle).ensureNewTaskIfNeeded(launchContext)
+    val launchedChooser = runCatching { launchContext.startActivity(chooser) }
+        .onFailure { Log.w("ShareHelper", "System share chooser failed", it) }
+        .isSuccess
+    if (launchedChooser) {
+        val successMsg = strings?.workflow?.packingSharedToast?.takeIf { it.isNotBlank() }
+            ?: strings?.common?.copiedToast?.invoke(chooserTitle)
+        if (!successMsg.isNullOrBlank()) {
+            onShowToast?.invoke(successMsg, ToastTone.INFO)
+        }
+    } else {
+        val msg = strings?.common?.whatsappNotAvailableToast ?: "WhatsApp not available"
+        onShowToast?.invoke(msg, ToastTone.WARNING)
+    }
+}
+
 fun openWhatsAppMessage(
     context: Context,
     phone: String,
@@ -280,12 +405,54 @@ fun openWhatsAppMessage(
     onShowToast: ((String, ToastTone) -> Unit)? = null,
     strings: AppStrings? = null
 ) {
-    val url = QrCodeGenerator.buildWhatsAppUrl(phone, message)
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
-    runCatching { context.startActivity(intent) }.onFailure {
-        val msg = strings?.common?.whatsappNotAvailableToast ?: "WhatsApp not available"
-        onShowToast?.invoke(msg, ToastTone.WARNING)
+    val digits = QrCodeGenerator.normalizePhoneForUrl(phone)
+    val chooserTitle = strings?.workflow?.remindPayment ?: "Share Reminder"
+    val launchContext: Context = context.findActivityHost() ?: context
+
+    // No saved phone number: copy reminder and open share sheet so the user can pick any chat/app.
+    if (digits.isBlank()) {
+        shareReminderText(
+            context = launchContext,
+            message = message,
+            chooserTitle = chooserTitle,
+            onShowToast = onShowToast,
+            strings = strings
+        )
+        return
     }
+
+    // 1. Try launching WhatsApp directly without browser redirect.
+    val directUri = Uri.parse(QrCodeGenerator.buildWhatsAppDirectUrl(phone, message))
+    val directIntent = Intent(Intent.ACTION_VIEW, directUri).ensureNewTaskIfNeeded(launchContext)
+    if (runCatching { launchContext.startActivity(directIntent) }.isSuccess) {
+        val hint = strings?.workflow?.remindHintCopied
+        if (!hint.isNullOrBlank()) {
+            onShowToast?.invoke(hint, ToastTone.SUCCESS)
+        }
+        return
+    }
+
+    // 2. Fallback to universal wa.me URL (browser / app link chooser).
+    val webUri = Uri.parse(QrCodeGenerator.buildWhatsAppUrl(phone, message))
+    val webIntent = Intent(Intent.ACTION_VIEW, webUri).ensureNewTaskIfNeeded(launchContext)
+    if (runCatching { launchContext.startActivity(webIntent) }.isSuccess) {
+        val hint = strings?.workflow?.remindHintCopied
+        if (!hint.isNullOrBlank()) {
+            onShowToast?.invoke(hint, ToastTone.SUCCESS)
+        }
+        return
+    }
+
+    // 3. Last-resort fallback: copy text and open system share sheet.
+    shareReminderText(
+        context = launchContext,
+        message = message,
+        chooserTitle = chooserTitle,
+        onShowToast = onShowToast,
+        strings = strings,
+        toastMessage = strings?.common?.whatsappNotAvailableToast ?: "WhatsApp not available",
+        toastTone = ToastTone.WARNING
+    )
 }
 
 @Composable

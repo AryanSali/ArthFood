@@ -165,6 +165,7 @@ fun MainScreen(
     val frequentCatalogItems by viewModel.frequentCatalogItems.collectAsStateWithLifecycle()
     val lockedRates by viewModel.lockedRates.collectAsStateWithLifecycle()
     val stockTracking by viewModel.stockTracking.collectAsStateWithLifecycle()
+    val vendorTracking by viewModel.vendorTracking.collectAsStateWithLifecycle()
     val lastBackupAt by viewModel.lastBackupAt.collectAsStateWithLifecycle()
     val autoBackupFolderUri by viewModel.autoBackupFolderUri.collectAsStateWithLifecycle()
     val previewImage by viewModel.previewImage.collectAsStateWithLifecycle()
@@ -283,7 +284,9 @@ fun MainScreen(
                 onDeleteCatalogItem = viewModel::deleteCatalogItem,
                 onImportBackupUri = viewModel::importBackupFromUri,
                 onRestoreBackupText = { json -> viewModel.restoreBackupJson(json) },
-                onComplete = viewModel::completeOnboarding
+                onComplete = viewModel::completeOnboarding,
+                vendorTracking = vendorTracking,
+                onToggleVendorTracking = viewModel::setVendorTracking
             )
         }
 
@@ -461,7 +464,8 @@ fun MainScreen(
                                             onDuplicateOrder = viewModel::startDuplicateOrder,
                                             onOpenBusinessTab = viewModel::openBusinessTab,
                                             dateRangeStartMs = ordersRangeStartMs,
-                                            dateRangeEndMs = ordersRangeEndMs
+                                            dateRangeEndMs = ordersRangeEndMs,
+                                            vendorTracking = vendorTracking
                                         )
                                     }
 
@@ -492,7 +496,8 @@ fun MainScreen(
                                         onSaveOrder = viewModel::saveOrder,
                                         customerSuggestions = customerSuggestions,
                                         frequentCatalogItems = frequentCatalogItems,
-                                        scrollState = newOrderScrollState
+                                        scrollState = newOrderScrollState,
+                                        vendorTracking = vendorTracking
                                     )
 
                                     MainTab.MANAGE -> ManageScreen(
@@ -508,6 +513,7 @@ fun MainScreen(
                                         diagnosticState = diagnosticState,
                                         lockedRates = lockedRates,
                                         stockTracking = stockTracking,
+                                        vendorTracking = vendorTracking,
                                         packSizes = packSizes,
                                         packSizeDetails = packSizeDetails,
                                         catalogItems = catalogItems,

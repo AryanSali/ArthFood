@@ -121,7 +121,9 @@ fun ManageRatesProfitTab(
     computeProfit: (Long, Long, ProfitOrderScope) -> ProfitSummary,
     onShareProfitJpg: (ProfitSummary, String) -> Unit,
     orders: List<OrderRecord> = emptyList(),
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    vendorTracking: Boolean = true,
+    onToggleVendorTracking: (Boolean) -> Unit = {}
 ) {
     // Catalog Editor state
     var editingItem by remember { mutableStateOf<CatalogItem?>(null) }
@@ -277,12 +279,14 @@ fun ManageRatesProfitTab(
                     )
                 }
 
-                if (missingCostCount > 0 || profit.missingVendorOrCostLines > 0) {
+                if (vendorTracking && (missingCostCount > 0 || profit.missingVendorOrCostLines > 0)) {
                     Surface(
                         color = semanticColors.warningSurface,
                         border = BorderStroke(1.dp, semanticColors.warningBorder),
                         shape = RoundedCornerShape(concentricCornerRadius(16.dp, 8.dp)),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("missing_vendor_cost_alert")
                     ) {
                         Row(modifier = Modifier.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Warning, contentDescription = null, tint = semanticColors.warningOnSurface, modifier = Modifier.size(18.dp))
@@ -324,7 +328,7 @@ fun ManageRatesProfitTab(
                         useOdometer = true
                     )
                     StatBox(
-                        strings.totalVendorCost,
+                        if (vendorTracking) strings.totalVendorCost else strings.common.productionCostLabel,
                         Formatters.formatINR(profit.totalVendorCost),
                         semanticColors.warningSurface,
                         semanticColors.warningOnSurface,
@@ -370,7 +374,8 @@ fun ManageRatesProfitTab(
             endMs = endMs,
             preset = preset,
             scope = profitScope,
-            strings = strings
+            strings = strings,
+            vendorTracking = vendorTracking
         )
 
         // 2. Catalog, Rates Lock & Stock Control Header Card
@@ -415,6 +420,21 @@ fun ManageRatesProfitTab(
                 Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                     Text(strings.stockTrackingToggle, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                     LiquidSwitch(checked = stockTracking, onCheckedChange = onToggleStockTracking)
+                }
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = strings.common.vendorTrackingToggleTitle,
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.weight(1f)
+                    )
+                    LiquidSwitch(
+                        checked = vendorTracking,
+                        onCheckedChange = onToggleVendorTracking,
+                        modifier = Modifier.testTag("rates_vendor_tracking_switch")
+                    )
                 }
             }
         }
@@ -467,7 +487,11 @@ fun ManageRatesProfitTab(
                         OutlinedTextField(
                             value = vendorCost,
                             onValueChange = { vendorCost = it },
-                            label = { Text("${strings.vendorCostPerKg} (optional)") },
+                            label = {
+                                Text(
+                                    "${if (vendorTracking) strings.vendorCostPerKg else strings.common.productionCostPerKgLabel} (optional)"
+                                )
+                            },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -475,40 +499,44 @@ fun ManageRatesProfitTab(
                     }
 
                     // Vendor input + quick selector from existing Vendors
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        OutlinedTextField(
-                            value = vendorName,
-                            onValueChange = { vendorName = it; selectedVendorId = null },
-                            label = { Text("${strings.vendorNameLabel} (optional)") },
-                            singleLine = true,
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (vendors.isNotEmpty()) {
-                            androidx.compose.foundation.layout.Box {
-                                OutlinedButton(
-                                    onClick = { showVendorDropdown = true },
-                                    modifier = Modifier
-                                        .heightIn(min = 48.dp)
-                                        .liquidTactilePress(showTopHighlight = false)
-                                ) {
-                                    Text(strings.common.pickVendorBtn)
-                                    Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
-                                }
-                                LiquidOriginMenu(
-                                    expanded = showVendorDropdown,
-                                    onDismissRequest = { showVendorDropdown = false },
-                                    preferEndAligned = true
-                                ) {
-                                    vendors.forEach { v ->
-                                        LiquidOriginMenuItem(
-                                            text = v.name,
-                                            selected = selectedVendorId == v.id,
-                                            onClick = {
-                                                selectedVendorId = v.id
-                                                vendorName = v.name
-                                                showVendorDropdown = false
-                                            }
-                                        )
+                    if (vendorTracking) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            OutlinedTextField(
+                                value = vendorName,
+                                onValueChange = { vendorName = it; selectedVendorId = null },
+                                label = { Text("${strings.vendorNameLabel} (optional)") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("catalog_vendor_name_field")
+                            )
+                            if (vendors.isNotEmpty()) {
+                                androidx.compose.foundation.layout.Box {
+                                    OutlinedButton(
+                                        onClick = { showVendorDropdown = true },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .liquidTactilePress(showTopHighlight = false)
+                                    ) {
+                                        Text(strings.common.pickVendorBtn)
+                                        Icon(Icons.Default.ExpandMore, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    }
+                                    LiquidOriginMenu(
+                                        expanded = showVendorDropdown,
+                                        onDismissRequest = { showVendorDropdown = false },
+                                        preferEndAligned = true
+                                    ) {
+                                        vendors.forEach { v ->
+                                            LiquidOriginMenuItem(
+                                                text = v.name,
+                                                selected = selectedVendorId == v.id,
+                                                onClick = {
+                                                    selectedVendorId = v.id
+                                                    vendorName = v.name
+                                                    showVendorDropdown = false
+                                                }
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -614,7 +642,7 @@ fun ManageRatesProfitTab(
                                             sellingPricePerKg = Formatters.round2(sell),
                                             vendorCostPerKg = Formatters.round2(cost),
                                             vendorId = selectedVendorId ?: editingItem?.vendorId,
-                                            vendorName = vendorName.trim(),
+                                            vendorName = if (vendorTracking) vendorName.trim() else (editingItem?.vendorName ?: ""),
                                             stockGrams = stockGrams.toIntOrNull() ?: (editingItem?.stockGrams ?: 0),
                                             lowStockThresholdGrams = lowAlertGrams.toIntOrNull() ?: 1000,
                                             trackStock = itemTrackStock,
@@ -686,11 +714,18 @@ fun ManageRatesProfitTab(
                                 }
                             }
                             Text(
-                                strings.common.itemRatesSummary(
-                                    Formatters.formatINR(item.sellingPricePerKg),
-                                    Formatters.formatINR(item.vendorCostPerKg),
-                                    item.vendorName
-                                ),
+                                text = if (vendorTracking) {
+                                    strings.common.itemRatesSummary(
+                                        Formatters.formatINR(item.sellingPricePerKg),
+                                        Formatters.formatINR(item.vendorCostPerKg),
+                                        item.vendorName
+                                    )
+                                } else {
+                                    strings.common.itemRatesManufacturerSummary(
+                                        Formatters.formatINR(item.sellingPricePerKg),
+                                        if (item.vendorCostPerKg > 0.0) Formatters.formatINR(item.vendorCostPerKg) else ""
+                                    )
+                                },
                                 style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )

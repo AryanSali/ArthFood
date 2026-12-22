@@ -4,6 +4,7 @@ import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.round
 
 object Formatters {
@@ -21,6 +22,11 @@ object Formatters {
     private val monthYearFormat = threadLocalDateFormat("MMM yy")
     private val fileDateStampFormat = threadLocalDateFormat("yyyy-MM-dd")
     private val monthKeyFormat = threadLocalDateFormat("yyyy-MM")
+    private val isoUtcFormat: ThreadLocal<SimpleDateFormat> = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+    }
 
     private val localizedDateFormat: ThreadLocal<Pair<Locale, SimpleDateFormat>> = ThreadLocal()
 
@@ -78,6 +84,8 @@ object Formatters {
         fileDateStampFormat.get()!!.format(Date(millis))
 
     fun formatMonthKey(millis: Long): String = monthKeyFormat.get()!!.format(Date(millis))
+
+    fun formatIsoUtc(millis: Long): String = isoUtcFormat.get()!!.format(Date(millis))
 
     fun formatGrams(grams: Int): String {
         return if (grams >= 1000 && grams % 1000 == 0) {

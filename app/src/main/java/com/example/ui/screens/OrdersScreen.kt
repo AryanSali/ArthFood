@@ -155,7 +155,8 @@ fun OrdersScreen(
     onDuplicateOrder: (OrderRecord) -> Unit = {},
     onOpenBusinessTab: () -> Unit = {},
     dateRangeStartMs: Long = 0L,
-    dateRangeEndMs: Long = Long.MAX_VALUE
+    dateRangeEndMs: Long = Long.MAX_VALUE,
+    vendorTracking: Boolean = true
 ) {
     val active = remember(allOrders) { allOrders.filter { it.status != OrderStatus.CANCELLED } }
     val inProcessList = remember(active) { active.filter { !it.isSent } }
@@ -371,7 +372,8 @@ fun OrdersScreen(
                             preset = dateRangePreset,
                             scope = ProfitOrderScope.ALL_ACTIVE,
                             strings = strings,
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            vendorTracking = vendorTracking
                         )
                         TopSellingItemsCard(
                             orders = allOrders,
@@ -393,7 +395,8 @@ fun OrdersScreen(
                             endMs = dateRangeEndMs,
                             preset = dateRangePreset,
                             scope = ProfitOrderScope.ALL_ACTIVE,
-                            strings = strings
+                            strings = strings,
+                            vendorTracking = vendorTracking
                         )
                         TopSellingItemsCard(
                             orders = allOrders,

@@ -649,7 +649,8 @@ fun ManageBackupExcelTab(
     onSetPin: (String) -> Unit,
     onDisablePin: () -> Unit,
     onOpenLicenseModal: () -> Unit,
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    vendorTracking: Boolean = true
 ) {
     val context = LocalContext.current
     val semanticColors = ArthFoodTheme.colors
@@ -822,8 +823,9 @@ fun ManageBackupExcelTab(
                     itemPadding = PaddingValues(horizontal = 14.dp, vertical = 9.dp),
                     modifier = Modifier.fillMaxWidth()
                 )
+                val excelBtnPrefix = if (vendorTracking) strings.downloadExcelReport else strings.common.export3SheetExcel
                 LiquidProgressButton(
-                    label = "${strings.downloadExcelReport} · $excelRangeLbl",
+                    label = "$excelBtnPrefix · $excelRangeLbl",
                     completedLabel = strings.common.excelReadyLabel,
                     icon = Icons.Default.TableChart,
                     state = excelExportState,

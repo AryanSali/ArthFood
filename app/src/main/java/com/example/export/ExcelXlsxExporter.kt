@@ -26,38 +26,42 @@ object ExcelXlsxExporter {
         profitSummary: ProfitSummary,
         vendorPayables: List<VendorPayableSummary>,
         dateRangeLabel: String = "All Time",
+        vendorTracking: Boolean = true,
         onProgress: (Float) -> Unit = {}
     ) {
-        val ordersRows = buildOrdersRows(orders)
-        val itemBreakdownRows = buildItemBreakdownRows(orders)
+        val ordersRows = buildOrdersRows(orders, vendorTracking)
+        val itemBreakdownRows = buildItemBreakdownRows(orders, vendorTracking)
         val profitRows = buildProfitSummaryRows(dateRangeLabel, profitSummary)
-        val vendorRows = buildVendorPayablesRows(vendorPayables)
+        val vendorRows = if (vendorTracking) buildVendorPayablesRows(vendorPayables) else emptyList()
 
         ZipOutputStream(output).use { zip ->
-            addEntry(zip, "[Content_Types].xml", contentTypesXml())
+            addEntry(zip, "[Content_Types].xml", contentTypesXml(vendorTracking))
             addEntry(zip, "_rels/.rels", rootRelsXml())
-            addEntry(zip, "xl/workbook.xml", workbookXml())
-            addEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelsXml())
+            addEntry(zip, "xl/workbook.xml", workbookXml(vendorTracking))
+            addEntry(zip, "xl/_rels/workbook.xml.rels", workbookRelsXml(vendorTracking))
             addEntry(zip, "xl/styles.xml", stylesXml())
             addEntry(zip, "xl/worksheets/sheet1.xml", sheetXml(ordersRows, listOf(16, 14, 22, 15, 28, 14, 12, 12, 14, 14, 14, 10, 10, 11)))
             onProgress(0.45f)
             addEntry(zip, "xl/worksheets/sheet2.xml", sheetXml(itemBreakdownRows, listOf(16, 14, 24, 12, 8, 14, 14, 13, 14)))
             onProgress(0.65f)
             addEntry(zip, "xl/worksheets/sheet3.xml", sheetXml(profitRows, listOf(26, 14, 16, 16, 16, 14)))
-            onProgress(0.82f)
-            addEntry(zip, "xl/worksheets/sheet4.xml", sheetXml(vendorRows, listOf(24, 16, 16, 16)))
+            if (vendorTracking) {
+                onProgress(0.82f)
+                addEntry(zip, "xl/worksheets/sheet4.xml", sheetXml(vendorRows, listOf(24, 16, 16, 16)))
+            }
             onProgress(0.95f)
         }
         onProgress(1.0f)
     }
 
-    private fun buildOrdersRows(orders: List<OrderRecord>): List<List<Any>> {
+    private fun buildOrdersRows(orders: List<OrderRecord>, vendorTracking: Boolean): List<List<Any>> {
         val rows = mutableListOf<List<Any>>()
+        val costHeader = if (vendorTracking) "Vendor Cost" else "Making Cost"
         rows.add(
             listOf(
                 "Order #", "Date", "Customer", "Mobile", "Address",
                 "Subtotal", "Delivery", "Other", "Grand Total",
-                "Vendor Cost", "Profit", "Sent", "Paid", "Cancelled"
+                costHeader, "Profit", "Sent", "Paid", "Cancelled"
             )
         )
         orders.forEach { o ->
@@ -85,12 +89,13 @@ object ExcelXlsxExporter {
         return rows
     }
 
-    private fun buildItemBreakdownRows(orders: List<OrderRecord>): List<List<Any>> {
+    private fun buildItemBreakdownRows(orders: List<OrderRecord>, vendorTracking: Boolean): List<List<Any>> {
         val rows = mutableListOf<List<Any>>()
+        val costHeader = if (vendorTracking) "Vendor Cost" else "Making Cost"
         rows.add(
             listOf(
                 "Order #", "Date", "Item", "Pack", "Qty",
-                "Unit Price", "Line Total", "Free Sample", "Vendor Cost"
+                "Unit Price", "Line Total", "Free Sample", costHeader
             )
         )
         orders.forEach { o ->
@@ -204,7 +209,8 @@ object ExcelXlsxExporter {
         }
     }
 
-    private fun contentTypesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    private fun contentTypesXml(vendorTracking: Boolean): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
   <Default Extension="xml" ContentType="application/xml"/>
@@ -212,34 +218,44 @@ object ExcelXlsxExporter {
   <Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.styles+xml"/>
   <Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
   <Override PartName="/xl/worksheets/sheet2.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
-  <Override PartName="/xl/worksheets/sheet4.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>
-</Types>"""
+  <Override PartName="/xl/worksheets/sheet3.xml" ContentType="application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml"/>""")
+        if (vendorTracking) {
+            append("\n  <Override PartName=\"/xl/worksheets/sheet4.xml\" ContentType=\"application/vnd.openxmlformats-package.spreadsheetml.worksheet+xml\"/>")
+        }
+        append("\n</Types>")
+    }
 
     private fun rootRelsXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/>
 </Relationships>"""
 
-    private fun workbookXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    private fun workbookXml(vendorTracking: Boolean): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"
           xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
   <sheets>
     <sheet name="Orders" sheetId="1" r:id="rId1"/>
     <sheet name="Item Breakdown" sheetId="2" r:id="rId2"/>
-    <sheet name="Profit Summary" sheetId="3" r:id="rId3"/>
-    <sheet name="Vendor Payables" sheetId="4" r:id="rId4"/>
-  </sheets>
-</workbook>"""
+    <sheet name="Profit Summary" sheetId="3" r:id="rId3"/>""")
+        if (vendorTracking) {
+            append("\n    <sheet name=\"Vendor Payables\" sheetId=\"4\" r:id=\"rId4\"/>")
+        }
+        append("\n  </sheets>\n</workbook>")
+    }
 
-    private fun workbookRelsXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+    private fun workbookRelsXml(vendorTracking: Boolean): String = buildString {
+        append("""<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
   <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>
   <Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet2.xml"/>
-  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>
-  <Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet4.xml"/>
-  <Relationship Id="rId5" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>
-</Relationships>"""
+  <Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet3.xml"/>""")
+        if (vendorTracking) {
+            append("\n  <Relationship Id=\"rId4\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet4.xml\"/>")
+        }
+        append("\n  <Relationship Id=\"rId5\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>")
+        append("\n</Relationships>")
+    }
 
     private fun stylesXml(): String = """<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">

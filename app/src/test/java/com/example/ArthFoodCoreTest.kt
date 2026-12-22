@@ -1181,7 +1181,16 @@ class ArthFoodCoreTest {
             assertTrue(wf.noOrdersInDateRange("Today").isNotBlank())
             assertTrue(wf.showAllDatesBtn.isNotBlank())
             assertTrue(wf.packingOrdersLine(2, 5).isNotBlank())
+            assertTrue(wf.remindSharedNoPhone.isNotBlank())
+            assertTrue(wf.packingSharedToast.isNotBlank())
         }
+
+        // WhatsApp URL builders preserve message text even when phone is blank
+        val noPhoneWebUrl = com.example.export.QrCodeGenerator.buildWhatsAppUrl("", "Pay ₹200")
+        assertTrue(noPhoneWebUrl.startsWith("https://wa.me/?text="))
+        assertTrue(noPhoneWebUrl.contains("Pay%20"))
+        val phoneDirectUrl = com.example.export.QrCodeGenerator.buildWhatsAppDirectUrl("9876543210", "Hi there")
+        assertTrue(phoneDirectUrl.startsWith("whatsapp://send?phone=919876543210&text=Hi%20there"))
     }
 
     @Test
@@ -1363,6 +1372,98 @@ class ArthFoodCoreTest {
             assertTrue(custReminderUpi.contains("₹500.00"))
             val custReminderNoUpi = com.example.util.OrderPackingHelper.buildCustomerDueReminderMessage(customer, profileNoUpi, s)
             assertFalse(custReminderNoUpi.contains("upi://pay"))
+        }
+    }
+
+    @Test
+    fun manufacturerModeExcelAndLocalization() {
+        val out = ByteArrayOutputStream()
+        val orders = listOf(
+            OrderRecord(
+                id = 1L,
+                invoiceNumber = "AF-2026-0001",
+                customerName = "Ramesh",
+                customerPhone = "+91 9876543210",
+                subtotal = 250.0,
+                grandTotal = 250.0,
+                totalVendorCost = 150.0,
+                items = listOf(
+                    OrderLineItem(
+                        itemName = "Mango Pickle",
+                        packGrams = 500,
+                        quantity = 1,
+                        unitPrice = 250.0,
+                        sellingPricePerKg = 500.0,
+                        vendorCostPerKg = 300.0,
+                        vendorId = 1L,
+                        vendorName = "Patil Foods"
+                    )
+                )
+            )
+        )
+        val profitSummary = ProfitSummary(
+            orderCount = 1,
+            freeSampleCount = 0,
+            totalSales = 250.0,
+            totalVendorCost = 150.0,
+            deliveryAndOtherCharges = 0.0,
+            netProfit = 100.0,
+            marginPercent = 40.0
+        )
+
+        ExcelXlsxExporter.writeWorkbook(
+            output = out,
+            orders = orders,
+            profitSummary = profitSummary,
+            vendorPayables = emptyList(),
+            dateRangeLabel = "All Time",
+            vendorTracking = false
+        )
+
+        val entries = mutableMapOf<String, String>()
+        ZipInputStream(ByteArrayInputStream(out.toByteArray())).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                entries[entry.name] = zip.readBytes().toString(Charsets.UTF_8)
+                entry = zip.nextEntry
+            }
+        }
+
+        assertTrue(entries.containsKey("xl/worksheets/sheet1.xml"))
+        assertTrue(entries.containsKey("xl/worksheets/sheet2.xml"))
+        assertTrue(entries.containsKey("xl/worksheets/sheet3.xml"))
+        assertFalse(entries.containsKey("xl/worksheets/sheet4.xml"))
+
+        val workbookXml = entries["xl/workbook.xml"]!!
+        assertFalse(workbookXml.contains("Vendor Payables"))
+        assertFalse(workbookXml.contains("rId4"))
+        assertFalse(entries["[Content_Types].xml"]!!.contains("sheet4.xml"))
+        assertFalse(entries["xl/_rels/workbook.xml.rels"]!!.contains("sheet4.xml"))
+
+        assertTrue(entries["xl/worksheets/sheet1.xml"]!!.contains("Making Cost"))
+        assertFalse(entries["xl/worksheets/sheet1.xml"]!!.contains("Vendor Cost"))
+        assertTrue(entries["xl/worksheets/sheet2.xml"]!!.contains("Making Cost"))
+        assertFalse(entries["xl/worksheets/sheet2.xml"]!!.contains("Vendor Cost"))
+        assertTrue(entries["xl/worksheets/sheet3.xml"]!!.contains("Total Cost"))
+        assertFalse(entries["xl/worksheets/sheet3.xml"]!!.contains("Vendor"))
+
+        com.example.data.model.AppLanguage.entries.forEach { lang ->
+            val c = com.example.i18n.StringsRepo.get(lang).common
+            assertTrue(c.businessModeTitle.isNotBlank())
+            assertTrue(c.vendorTrackingToggleTitle.isNotBlank())
+            assertTrue(c.vendorTrackingOnDesc.isNotBlank())
+            assertTrue(c.vendorTrackingOffDesc.isNotBlank())
+            assertTrue(c.vendorTrackingEnabledToast.isNotBlank())
+            assertTrue(c.vendorTrackingDisabledToast.isNotBlank())
+            assertTrue(c.productionCostLabel.isNotBlank())
+            assertTrue(c.productionCostPerKgLabel.isNotBlank())
+            assertTrue(c.itemRatesManufacturerSummary("₹500.00", "₹300.00").isNotBlank())
+            assertTrue(c.itemRatesManufacturerSummary("₹500.00", "").isNotBlank())
+            assertTrue(c.freeSampleCheckboxManufacturer.isNotBlank())
+            assertTrue(c.freeSampleNoticeManufacturer(2, "₹200.00", "₹100.00").isNotBlank())
+            assertTrue(c.freeSampleNoticeManufacturer(2, "₹200.00", "").isNotBlank())
+            assertTrue(c.prodCostShortLabel.isNotBlank())
+            assertTrue(c.export3SheetExcel.isNotBlank())
         }
     }
 }

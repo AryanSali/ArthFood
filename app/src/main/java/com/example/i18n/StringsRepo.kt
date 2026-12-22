@@ -66,7 +66,9 @@ data class WorkflowStrings(
     val noOrdersInDateRange: (String) -> String,
     val showAllDatesBtn: String,
     val packingOrdersLine: (Int, Int) -> String,
-    val remindHintCopied: String
+    val remindHintCopied: String,
+    val remindSharedNoPhone: String = "",
+    val packingSharedToast: String = ""
 )
 
 data class InsightsAndKhataStrings(
@@ -243,7 +245,20 @@ data class CommonUiStrings(
     val invItemAndPackCol: String,
     val invRatePerKgCol: String,
     val invStatusCol: String,
-    val invOrderWhatsAppPrefix: String
+    val invOrderWhatsAppPrefix: String,
+    val businessModeTitle: String,
+    val vendorTrackingToggleTitle: String,
+    val vendorTrackingOnDesc: String,
+    val vendorTrackingOffDesc: String,
+    val vendorTrackingEnabledToast: String,
+    val vendorTrackingDisabledToast: String,
+    val productionCostLabel: String,
+    val productionCostPerKgLabel: String,
+    val itemRatesManufacturerSummary: (String, String) -> String,
+    val freeSampleCheckboxManufacturer: String,
+    val freeSampleNoticeManufacturer: (Int, String, String) -> String,
+    val prodCostShortLabel: String,
+    val export3SheetExcel: String
 )
 
 data class SearchAndEmptyStrings(
@@ -899,7 +914,9 @@ object StringsRepo {
                 noOrdersInDateRange = { range -> "No orders in '$range'" },
                 showAllDatesBtn = "Show All Dates",
                 packingOrdersLine = { orders, packs -> "$orders order(s) · $packs pack(s)" },
-                remindHintCopied = "WhatsApp opened with payment reminder"
+                remindHintCopied = "WhatsApp opened with payment reminder",
+                remindSharedNoPhone = "No phone saved — reminder copied & opened in Share"
+                ,packingSharedToast = "Packing list copied & ready to share"
             ),
             insightsAndKhata = InsightsAndKhataStrings(
                 profitChartTitle = "Sales vs Cost vs Profit",
@@ -1082,7 +1099,25 @@ object StringsRepo {
                 invItemAndPackCol = "Item & Pack",
                 invRatePerKgCol = "Rate/kg",
                 invStatusCol = "Status",
-                invOrderWhatsAppPrefix = "Order / WhatsApp:"
+                invOrderWhatsAppPrefix = "Order / WhatsApp:",
+                businessModeTitle = "Business Mode",
+                vendorTrackingToggleTitle = "Vendor Tracking (Reseller / Aggregator)",
+                vendorTrackingOnDesc = "ON: Track third-party vendors, vendor payables, and vendor costs. Turn OFF if you manufacture products yourself.",
+                vendorTrackingOffDesc = "OFF (Manufacturer Mode): Vendors tab & vendor alerts are hidden. Track optional making cost instead.",
+                vendorTrackingEnabledToast = "Vendor tracking turned ON",
+                vendorTrackingDisabledToast = "Switched to Manufacturer Mode (vendors hidden)",
+                productionCostLabel = "Making Cost",
+                productionCostPerKgLabel = "Making Cost ₹/kg",
+                itemRatesManufacturerSummary = { sell, cost ->
+                    if (cost.isNotBlank()) "Sell $sell/kg · Making $cost/kg" else "Sell $sell/kg"
+                },
+                freeSampleCheckboxManufacturer = "Free Sample (₹0 sale, counts making cost & stock)",
+                freeSampleNoticeManufacturer = { count, rateWorth, costAmt ->
+                    "Free samples in this order: $count pack(s), worth $rateWorth at your rates, not charged." +
+                        if (costAmt.isNotBlank()) " Making cost of $costAmt still counts in stock and profit." else " Stock deduction still counts."
+                },
+                prodCostShortLabel = "Making",
+                export3SheetExcel = "Export 3-Sheet Excel (.xlsx)"
             )
         )
     )
@@ -1399,7 +1434,9 @@ object StringsRepo {
                 noOrdersInDateRange = { range -> "'$range' में कोई ऑर्डर नहीं" },
                 showAllDatesBtn = "सभी तारीखें दिखाएं",
                 packingOrdersLine = { orders, packs -> "$orders ऑर्डर · $packs पैक" },
-                remindHintCopied = "भुगतान रिमाइंडर के साथ WhatsApp खुला"
+                remindHintCopied = "भुगतान रिमाइंडर के साथ WhatsApp खुला",
+                remindSharedNoPhone = "फ़ोन नंबर नहीं है — रिमाइंडर कॉपी होकर शेयर में खुला"
+                ,packingSharedToast = "पैकिंग सूची कॉपी हो गई — शेयर करने के लिए चुनें"
             ),
             insightsAndKhata = InsightsAndKhataStrings(
                 profitChartTitle = "बिक्री बनाम लागत व मुनाफा",
@@ -1582,7 +1619,25 @@ object StringsRepo {
                 invItemAndPackCol = "आइटम व पैक",
                 invRatePerKgCol = "दर/किग्रा",
                 invStatusCol = "स्थिति",
-                invOrderWhatsAppPrefix = "ऑर्डर / WhatsApp:"
+                invOrderWhatsAppPrefix = "ऑर्डर / WhatsApp:",
+                businessModeTitle = "व्यवसाय मोड",
+                vendorTrackingToggleTitle = "वेंडर ट्रैकिंग (रीसेलर / सप्लायर)",
+                vendorTrackingOnDesc = "चालू: बाहरी वेंडर, वेंडर बकाया और लागत ट्रैक करें। यदि आप खुद निर्माता (Manufacturer) हैं तो इसे बंद करें।",
+                vendorTrackingOffDesc = "बंद (निर्माता मोड): वेंडर टैब व अलर्ट छुप जाते हैं। वैकल्पिक निर्माण लागत (Making Cost) ट्रैक करें।",
+                vendorTrackingEnabledToast = "वेंडर ट्रैकिंग चालू की गई",
+                vendorTrackingDisabledToast = "निर्माता मोड चालू (वेंडर विकल्प छुपाए गए)",
+                productionCostLabel = "निर्माण लागत",
+                productionCostPerKgLabel = "निर्माण लागत ₹/किग्रा",
+                itemRatesManufacturerSummary = { sell, cost ->
+                    if (cost.isNotBlank()) "बिक्री $sell/kg · निर्माण $cost/kg" else "बिक्री $sell/kg"
+                },
+                freeSampleCheckboxManufacturer = "फ्री सैंपल (₹0 बिक्री, पर निर्माण लागत और स्टॉक जुड़ेगा)",
+                freeSampleNoticeManufacturer = { count, rateWorth, costAmt ->
+                    "इस ऑर्डर में फ्री सैंपल: $count पैक (मूल्य $rateWorth), ग्राहक से ₹0 लिए गए।" +
+                        if (costAmt.isNotBlank()) " आपकी निर्माण लागत $costAmt स्टॉक और मुनाफे में गिनी जाएगी।" else " स्टॉक कटौती लागू रहेगी।"
+                },
+                prodCostShortLabel = "लागत",
+                export3SheetExcel = "3-शीट Excel (.xlsx) एक्सपोर्ट करें"
             )
         )
     )
@@ -1899,7 +1954,9 @@ object StringsRepo {
                 noOrdersInDateRange = { range -> "'$range' मध्ये कोणतीही ऑर्डर नाही" },
                 showAllDatesBtn = "सर्व तारखा दाखवा",
                 packingOrdersLine = { orders, packs -> "$orders ऑर्डर · $packs पॅक" },
-                remindHintCopied = "पेमेंट रिमाइंडरसह WhatsApp उघडले"
+                remindHintCopied = "पेमेंट रिमाइंडरसह WhatsApp उघडले",
+                remindSharedNoPhone = "फोन नंबर नाही — रिमाइंडर कॉपी होऊन शेअरमध्ये उघडले"
+                ,packingSharedToast = "पॅकिंग यादी कॉपी झाली — शेअर करण्यासाठी निवडा"
             ),
             insightsAndKhata = InsightsAndKhataStrings(
                 profitChartTitle = "विक्री विरुद्ध खर्च व नफा",
@@ -2082,7 +2139,25 @@ object StringsRepo {
                 invItemAndPackCol = "पदार्थ व पॅक",
                 invRatePerKgCol = "दर/किलो",
                 invStatusCol = "स्थिती",
-                invOrderWhatsAppPrefix = "ऑर्डर / WhatsApp:"
+                invOrderWhatsAppPrefix = "ऑर्डर / WhatsApp:",
+                businessModeTitle = "व्यवसाय मोड",
+                vendorTrackingToggleTitle = "पुरवठादार ट्रॅकिंग (रीसेलर / सप्लायर)",
+                vendorTrackingOnDesc = "सुरू: बाहेरील पुरवठादार, देणे आणि खर्च ट्रॅक करा. तुम्ही स्वतः उत्पादक (Manufacturer) असाल तर हे बंद करा.",
+                vendorTrackingOffDesc = "बंद (उत्पादक मोड): पुरवठादार टॅब व अलर्ट लपवले जातात. ऐच्छिक निर्मिती खर्च (Making Cost) ट्रॅक करा.",
+                vendorTrackingEnabledToast = "पुरवठादार ट्रॅकिंग सुरू केले",
+                vendorTrackingDisabledToast = "उत्पादक मोड सुरू (पुरवठादार पर्याय लपवले)",
+                productionCostLabel = "निर्मिती खर्च",
+                productionCostPerKgLabel = "निर्मिती खर्च ₹/किलो",
+                itemRatesManufacturerSummary = { sell, cost ->
+                    if (cost.isNotBlank()) "विक्री $sell/kg · निर्मिती $cost/kg" else "विक्री $sell/kg"
+                },
+                freeSampleCheckboxManufacturer = "मोफत सॅम्पल (₹0 विक्री, पण निर्मिती खर्च व स्टॉक मोजला जाईल)",
+                freeSampleNoticeManufacturer = { count, rateWorth, costAmt ->
+                    "या ऑर्डरमधील मोफत सॅम्पल: $count पॅक (किंमत $rateWorth), आकारले ₹0." +
+                        if (costAmt.isNotBlank()) " तुमचा निर्मिती खर्च $costAmt स्टॉक व नफ्यात मोजला जाईल." else " स्टॉक वजावट लागू राहील."
+                },
+                prodCostShortLabel = "खर्च",
+                export3SheetExcel = "3-शीट Excel (.xlsx) एक्सपोर्ट करा"
             )
         )
     )

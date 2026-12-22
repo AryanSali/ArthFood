@@ -6,8 +6,8 @@
 
 - **Orders and billing:** Create and edit customer orders, track order and payment status, and account for discounts, tax, delivery fees, and other charges.
 - **Products and stock:** Maintain a product catalog with prices by weight and pack size. Stock tracking and low-stock thresholds are available.
-- **Customers and vendors:** Keep customer details and order history, manage vendors, and record vendor payments.
-- **Business reports:** Review profit summaries and vendor payables. Export an Excel workbook with Orders, Item Breakdown, Profit Summary, and Vendor Payables sheets.
+- **Customers and vendors:** Keep customer details and order history, manage vendors, and record vendor payments. Self-manufacturers can toggle **Vendor Tracking** off to hide vendor menus and track optional making costs instead.
+- **Business reports:** Review profit summaries and vendor payables. Export an Excel workbook with Orders, Item Breakdown, Profit Summary, and (when Vendor Tracking is enabled) Vendor Payables sheets.
 - **Invoices and sharing:** Add business details and a logo, create invoice images, and share them from the app.
 - **QR and backups:** Generate QR codes and export or restore app data using JSON backups.
 - **Languages:** The app and invoices can each use English, Hindi, or Marathi.
@@ -24,7 +24,7 @@
 
 The Android app's application ID is `com.arthfood.billing`. It supports Android API 24 and later, targets API 36, and is configured to compile with API 36.1.
 
-##Getting Started
+## Getting Started
 
 Download and Install (Android)
 
@@ -148,8 +148,6 @@ Release builds use a signing keystore. The build file reads `KEYSTORE_PATH`, `ST
 ├── gradle/
 │   ├── libs.versions.toml
 │   └── wrapper/gradle-wrapper.properties
-├── keygen.html                 # Browser-based license administration page
-├── src/utils/license.ts       # License utility
 └── public/assets/              # Project assets
 ```
 

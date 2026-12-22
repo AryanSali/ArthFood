@@ -15,10 +15,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.Share
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -28,7 +32,11 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -43,14 +51,14 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.BusinessProfile
 import com.example.data.model.OrderRecord
-import com.example.export.ImageRenderer
 import com.example.i18n.AppStrings
+import com.example.ui.ToastTone
 import com.example.ui.theme.ArthFoodTheme
 import com.example.ui.theme.BasilGreen
 import com.example.ui.theme.SaffronDark
 import com.example.util.Formatters
 import com.example.util.OrderPackingHelper
-import java.io.File
+import kotlinx.coroutines.delay
 
 /**
  * Sleek daily packing & dispatch summary modal with mini fulfillment/collection progress bars,
@@ -70,6 +78,16 @@ fun DailyPackingSummaryDialog(
     val summary = remember(orders) { OrderPackingHelper.buildPackingSummary(orders) }
     val shareText = remember(summary, profile.businessName, dateRangeLabel) {
         OrderPackingHelper.formatPackingListText(summary, profile.businessName, dateRangeLabel)
+    }
+    var dialogFeedback by remember { mutableStateOf<Pair<String, ToastTone>?>(null) }
+    LaunchedEffect(dialogFeedback) {
+        if (dialogFeedback != null) {
+            delay(3500L)
+            dialogFeedback = null
+        }
+    }
+    val onDialogToast: (String, ToastTone) -> Unit = { msg, tone ->
+        dialogFeedback = msg to tone
     }
 
     Dialog(
@@ -241,6 +259,7 @@ fun DailyPackingSummaryDialog(
                             textToCopy = shareText,
                             contentDescription = wf.copyPackingList,
                             buttonText = wf.copyPackingList,
+                            onShowToast = onDialogToast,
                             style = LiquidCopyButtonStyle.Outlined,
                             modifier = Modifier
                                 .weight(1f)
@@ -248,9 +267,13 @@ fun DailyPackingSummaryDialog(
                         )
                         Button(
                             onClick = {
-                                val file = File(context.cacheDir, "ArthFood_Packing_List.txt")
-                                file.writeText(shareText, Charsets.UTF_8)
-                                ImageRenderer.shareFile(context, file, "text/plain", wf.packingListTitle)
+                                shareTextToWhatsAppOrApps(
+                                    context = context,
+                                    message = shareText,
+                                    chooserTitle = wf.packingListTitle,
+                                    onShowToast = onDialogToast,
+                                    strings = strings
+                                )
                             },
                             modifier = Modifier
                                 .weight(1.15f)
@@ -261,6 +284,52 @@ fun DailyPackingSummaryDialog(
                             Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(wf.sharePackingList, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = dialogFeedback != null) {
+                        dialogFeedback?.let { (message, tone) ->
+                            val containerColor = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+                                ToastTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer
+                                ToastTone.INFO -> MaterialTheme.colorScheme.secondaryContainer
+                            }
+                            val contentColor = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
+                                ToastTone.SUCCESS -> MaterialTheme.colorScheme.onPrimaryContainer
+                                ToastTone.INFO -> MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                            val icon = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> Icons.Default.Warning
+                                ToastTone.SUCCESS -> Icons.Default.CheckCircle
+                                ToastTone.INFO -> Icons.Default.Info
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = containerColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("packing_feedback_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = contentColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

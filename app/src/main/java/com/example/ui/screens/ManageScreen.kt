@@ -11,6 +11,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.ui.Modifier
@@ -59,16 +60,31 @@ fun ManageScreen(
     autoBackupFolderUri: String,
     hasPin: Boolean,
     customersStaggerConsumed: Boolean = false,
-    onCustomersStaggerConsumed: () -> Unit = {}
+    onCustomersStaggerConsumed: () -> Unit = {},
+    vendorTracking: Boolean = true
 ) {
-    val tabs = listOf(
-        ManageTab.BUSINESS to strings.manageBusiness,
-        ManageTab.RATES_PROFIT to strings.manageRatesProfit,
-        ManageTab.VENDORS to strings.manageVendors,
-        ManageTab.CUSTOMERS to strings.manageCustomers,
-        ManageTab.ORDER_QR to strings.manageOrderQr,
-        ManageTab.BACKUP_EXCEL to strings.manageBackupExcel
-    )
+    LaunchedEffect(vendorTracking, activeTab) {
+        if (!vendorTracking && activeTab == ManageTab.VENDORS) {
+            viewModel.selectManageTab(ManageTab.BUSINESS)
+        }
+    }
+
+    val effectiveActiveTab = if (!vendorTracking && activeTab == ManageTab.VENDORS) {
+        ManageTab.BUSINESS
+    } else {
+        activeTab
+    }
+
+    val tabs = buildList {
+        add(ManageTab.BUSINESS to strings.manageBusiness)
+        add(ManageTab.RATES_PROFIT to strings.manageRatesProfit)
+        if (vendorTracking) {
+            add(ManageTab.VENDORS to strings.manageVendors)
+        }
+        add(ManageTab.CUSTOMERS to strings.manageCustomers)
+        add(ManageTab.ORDER_QR to strings.manageOrderQr)
+        add(ManageTab.BACKUP_EXCEL to strings.manageBackupExcel)
+    }
 
     val manageTabStateHolder = rememberSaveableStateHolder()
     val businessScrollState = rememberScrollState()
@@ -89,7 +105,7 @@ fun ManageScreen(
                 ) {
                     LiquidSegmentedPillBar(
                         items = tabs,
-                        selectedItem = tabs.first { it.first == activeTab },
+                        selectedItem = tabs.first { it.first == effectiveActiveTab },
                         onSelect = { (tab, _) -> viewModel.selectManageTab(tab) },
                         labelOf = { (_, title) -> title },
                         testTagOf = { (tab, _) -> "manage_subtab_${tab.name.lowercase()}" },
@@ -109,8 +125,8 @@ fun ManageScreen(
             }
         }
 
-        manageTabStateHolder.SaveableStateProvider(key = "manage_tab_${activeTab.name}") {
-            when (activeTab) {
+        manageTabStateHolder.SaveableStateProvider(key = "manage_tab_${effectiveActiveTab.name}") {
+            when (effectiveActiveTab) {
                 ManageTab.BUSINESS -> ManageBusinessTab(
                     strings = strings,
                     profile = profile,
@@ -138,7 +154,9 @@ fun ManageScreen(
                         viewModel.deletePackSize(g)
                         viewModel.showMessage(strings.common.packSizeRemovedToast)
                     },
-                    scrollState = businessScrollState
+                    scrollState = businessScrollState,
+                    vendorTracking = vendorTracking,
+                    onToggleVendorTracking = viewModel::setVendorTracking
                 )
 
                 ManageTab.RATES_PROFIT -> ManageRatesProfitTab(
@@ -158,7 +176,9 @@ fun ManageScreen(
                     dateRangeLabel = viewModel::dateRangeLabel,
                     computeProfit = viewModel::computeProfit,
                     onShareProfitJpg = viewModel::openProfitReportPreview,
-                    scrollState = ratesProfitScrollState
+                    scrollState = ratesProfitScrollState,
+                    vendorTracking = vendorTracking,
+                    onToggleVendorTracking = viewModel::setVendorTracking
                 )
 
                 ManageTab.VENDORS -> ManageVendorsTab(
@@ -229,7 +249,8 @@ fun ManageScreen(
                         onSetPin = viewModel::setPin,
                         onDisablePin = viewModel::disablePin,
                         onOpenLicenseModal = viewModel::openLicenseModal,
-                        scrollState = backupExcelScrollState
+                        scrollState = backupExcelScrollState,
+                        vendorTracking = vendorTracking
                     )
                 }
             }

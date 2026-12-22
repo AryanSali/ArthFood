@@ -47,6 +47,7 @@ class PreferencesStore(private val context: Context) {
 
         val LOCKED_RATES = booleanPreferencesKey("locked_rates")
         val STOCK_TRACKING = booleanPreferencesKey("stock_tracking")
+        val VENDOR_TRACKING = booleanPreferencesKey("vendor_tracking")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at")
         val AUTO_BACKUP_URI = stringPreferencesKey("auto_backup_uri")
         val PIN_HASH = stringPreferencesKey("pin_hash")
@@ -100,6 +101,7 @@ class PreferencesStore(private val context: Context) {
 
     val lockedRates: Flow<Boolean> = context.dataStore.data.map { it[Keys.LOCKED_RATES] ?: true }
     val stockTracking: Flow<Boolean> = context.dataStore.data.map { it[Keys.STOCK_TRACKING] ?: false }
+    val vendorTracking: Flow<Boolean> = context.dataStore.data.map { it[Keys.VENDOR_TRACKING] ?: true }
     val lastBackupAt: Flow<Long> = context.dataStore.data.map { it[Keys.LAST_BACKUP_AT] ?: 0L }
     val autoBackupFolderUri: Flow<String> = context.dataStore.data.map { it[Keys.AUTO_BACKUP_URI] ?: "" }
     val pinHash: Flow<String> = context.dataStore.data.map { it[Keys.PIN_HASH] ?: "" }
@@ -152,6 +154,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setStockTracking(enabled: Boolean) {
         context.dataStore.edit { it[Keys.STOCK_TRACKING] = enabled }
+    }
+
+    suspend fun setVendorTracking(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.VENDOR_TRACKING] = enabled }
     }
 
     suspend fun setLastBackupAt(timestamp: Long) {

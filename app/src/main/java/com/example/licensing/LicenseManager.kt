@@ -4,19 +4,18 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import android.util.Log
 import com.example.BuildConfig
 import com.example.data.local.PreferencesStore
 import com.example.data.model.LicenseState
+import com.example.util.Formatters
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.map
 import java.security.MessageDigest
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
-import java.util.TimeZone
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -29,7 +28,7 @@ object LicenseConfig {
     const val TRIAL_DAYS = 7
     const val TRIAL_DURATION_MS = 7L * 24L * 60L * 60L * 1000L
 
-    // Shared offline HMAC-SHA256 passphrase synced identically with keygen.html & src/utils/license.ts
+    // Shared offline HMAC-SHA256 passphrase used by the owner's private offline license generator.
     internal const val HMAC_PASSPHRASE = "ARTHFOOD_PRO_LIFETIME_2026_HMAC"
     private const val ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 
@@ -173,7 +172,7 @@ object LicenseConfig {
         return VerificationDiagnostic(
             matchedKey = null,
             normalizedKey = formattedNorm,
-            errorMessage = "HMAC-SHA256 signature mismatch for Device ID $cleanDevice. Key format is valid, so either the key was generated for another Device ID or keygen.html used a different SECRET_PASSPHRASE."
+            errorMessage = "HMAC-SHA256 signature mismatch for Device ID $cleanDevice. Key format is valid, so either the key was generated for another Device ID or the license generator used a different secret passphrase."
         )
     }
 
@@ -251,10 +250,7 @@ object LicenseConfig {
     }
 
     fun buildSignedDeviceReportJson(info: DeviceReportInfo): String {
-        val isoFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply {
-            timeZone = TimeZone.getTimeZone("UTC")
-        }
-        val exportedAtIso = isoFmt.format(Date(info.exportedAtMillis))
+        val exportedAtIso = Formatters.formatIsoUtc(info.exportedAtMillis)
         val status = when {
             info.isLicensed -> "ACTIVATED"
             info.isLockedOut -> "LOCKED_OUT"
@@ -339,6 +335,8 @@ class LicenseManager(
     fun getDeviceId(): String {
         val androidId = runCatching {
             Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
+        }.onFailure { err ->
+            Log.w("LicenseManager", "Failed to read ANDROID_ID; using fallback device seed", err)
         }.getOrNull().orEmpty().ifBlank { "ARTHFOOD_DEVICE_FALLBACK" }
 
         val digest = MessageDigest.getInstance("SHA-256")

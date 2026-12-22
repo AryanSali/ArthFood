@@ -72,6 +72,7 @@ import com.example.ui.components.ConfirmDialog
 import com.example.ui.components.FieldValidationState
 import com.example.ui.components.FormValidators
 import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LiquidSwitch
 import com.example.ui.components.LocalFloatingBottomBarClearance
 import com.example.ui.components.ValidatedTrailingIcon
 import com.example.ui.components.arthFoodAlphaBorder
@@ -103,7 +104,9 @@ fun ManageBusinessTab(
     onSaveProfile: (BusinessProfile) -> Unit,
     onAddOrUpdatePackSize: (grams: Int, customName: String, originalGrams: Int?) -> Unit,
     onDeletePackSize: (Int) -> Unit,
-    scrollState: ScrollState = rememberScrollState()
+    scrollState: ScrollState = rememberScrollState(),
+    vendorTracking: Boolean = true,
+    onToggleVendorTracking: (Boolean) -> Unit = {}
 ) {
     var businessName by remember(profile) { mutableStateOf(profile.businessName) }
     var localBusinessName by remember(profile) { mutableStateOf(profile.localBusinessName) }
@@ -248,6 +251,46 @@ fun ManageBusinessTab(
                     itemPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                     textStyle = MaterialTheme.typography.labelLarge
                 )
+            }
+        }
+
+        // Business Mode (Vendor Tracking ON / Manufacturer Mode OFF)
+        ArthFoodCard(
+            modifier = Modifier.testTag("business_mode_card")
+        ) {
+            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = strings.common.businessModeTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = semanticColors.accentText
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = strings.common.vendorTrackingToggleTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = if (vendorTracking) strings.common.vendorTrackingOnDesc else strings.common.vendorTrackingOffDesc,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    LiquidSwitch(
+                        checked = vendorTracking,
+                        onCheckedChange = onToggleVendorTracking,
+                        modifier = Modifier.testTag("vendor_tracking_switch")
+                    )
+                }
             }
         }
 

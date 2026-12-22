@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -2449,5 +2450,424 @@ class ThemeSwitcherRobolectricTest {
         vm.markLaunchSplashDone()
         assertTrue(vm.launchSplashDone.value)
     }
-}
 
+    @Test
+    fun customerKhataRemindWithoutPhoneSharesCopiesAndShowsBanner() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+        val customer = com.example.data.model.CustomerSummary(
+            key = com.example.util.BusinessInsightsHelper.customerKeyFor("jaiaj", ""),
+            name = "jaiaj",
+            phone = "",
+            orderCount = 1,
+            totalSpent = 2000.0,
+            totalPaid = 0.0,
+            pendingDue = 2000.0,
+            lastOrderAt = 1700000000000L
+        )
+        val order = OrderRecord(
+            id = 1L,
+            invoiceNumber = "AF-2026-0001",
+            customerName = "jaiaj",
+            customerPhone = "",
+            status = OrderStatus.DELIVERED,
+            paymentStatus = PaymentStatus.UNPAID,
+            grandTotal = 2000.0,
+            paidAmount = 0.0,
+            createdAt = 1700000000000L
+        )
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        composeRule.setContent {
+            ArthFoodTheme(darkTheme = true) {
+                com.example.ui.components.CustomerKhataDialog(
+                    customer = customer,
+                    orders = listOf(order),
+                    customerPayments = emptyList(),
+                    profile = BusinessProfile(businessName = "ArthFood Kitchen", upiId = "arth@okaxis"),
+                    strings = strings,
+                    onRecordPayment = { _, _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("btn_khata_remind").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        // Inline banner is visible inside the dialog window
+        composeRule.onNodeWithTag("khata_feedback_banner").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.workflow.remindSharedNoPhone).assertIsDisplayed()
+
+        // Clipboard contains reminder text with customer name and amount
+        val clipboard = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(copied.contains("jaiaj"))
+        assertTrue(copied.contains("₹2,000.00"))
+
+        // Share chooser intent was launched with ACTION_SEND containing reminder text
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val launched = shadowApp.nextStartedActivity
+        org.junit.Assert.assertNotNull(launched)
+        assertEquals(android.content.Intent.ACTION_CHOOSER, launched.action)
+        val targetIntent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            launched.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            launched.getParcelableExtra(android.content.Intent.EXTRA_INTENT)
+        }
+        org.junit.Assert.assertNotNull(targetIntent)
+        assertEquals(android.content.Intent.ACTION_SEND, targetIntent?.action)
+        assertTrue(targetIntent?.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty().contains("₹2,000.00"))
+    }
+
+    @Test
+    fun customerKhataRemindWithPhoneLaunchesWhatsAppDirectIntent() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+        val customer = com.example.data.model.CustomerSummary(
+            key = com.example.util.BusinessInsightsHelper.customerKeyFor("Sneha", "9876543210"),
+            name = "Sneha",
+            phone = "9876543210",
+            orderCount = 1,
+            totalSpent = 1200.0,
+            totalPaid = 0.0,
+            pendingDue = 1200.0,
+            lastOrderAt = 1700000000000L
+        )
+        val order = OrderRecord(
+            id = 2L,
+            invoiceNumber = "AF-2026-0002",
+            customerName = "Sneha",
+            customerPhone = "9876543210",
+            status = OrderStatus.DELIVERED,
+            paymentStatus = PaymentStatus.UNPAID,
+            grandTotal = 1200.0,
+            paidAmount = 0.0,
+            createdAt = 1700000000000L
+        )
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        composeRule.setContent {
+            ArthFoodTheme(darkTheme = false) {
+                com.example.ui.components.CustomerKhataDialog(
+                    customer = customer,
+                    orders = listOf(order),
+                    customerPayments = emptyList(),
+                    profile = BusinessProfile(businessName = "ArthFood Kitchen"),
+                    strings = strings,
+                    onRecordPayment = { _, _, _, _ -> },
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("btn_khata_remind").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val launched = shadowApp.nextStartedActivity
+        org.junit.Assert.assertNotNull(launched)
+        assertEquals(android.content.Intent.ACTION_VIEW, launched.action)
+        val data = launched.dataString.orEmpty()
+        assertTrue(data.startsWith("whatsapp://send?phone=919876543210&text="))
+        assertTrue(data.contains("Sneha"))
+        composeRule.onNodeWithTag("khata_feedback_banner").assertIsDisplayed()
+    }
+
+    @Test
+    fun packingSummaryShareWhatsAppCopiesAndLaunchesWithoutCrash() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+
+        val orders = listOf(
+            OrderRecord(
+                id = 11L,
+                invoiceNumber = "AF-2026-0001",
+                customerName = "jaiaj",
+                customerPhone = "",
+                status = OrderStatus.PENDING,
+                paymentStatus = PaymentStatus.UNPAID,
+                grandTotal = 2000.0,
+                items = listOf(
+                    com.example.data.model.OrderLineItem(
+                        catalogItemId = 1L,
+                        itemName = "ladoo",
+                        packGrams = 250,
+                        quantity = 4,
+                        unitPrice = 250.0,
+                        sellingPricePerKg = 1000.0,
+                        vendorCostPerKg = 600.0
+                    ),
+                    com.example.data.model.OrderLineItem(
+                        catalogItemId = 1L,
+                        itemName = "ladoo",
+                        packGrams = 1000,
+                        quantity = 1,
+                        unitPrice = 1000.0,
+                        sellingPricePerKg = 1000.0,
+                        vendorCostPerKg = 600.0
+                    )
+                ),
+                createdAt = 1700000000000L
+            )
+        )
+
+        composeRule.setContent {
+            ArthFoodTheme(darkTheme = true) {
+                com.example.ui.components.DailyPackingSummaryDialog(
+                    orders = orders,
+                    profile = BusinessProfile(businessName = "gx7eu"),
+                    dateRangeLabel = "All Time",
+                    strings = strings,
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("share_packing_list_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val clipboard = app.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        val copied = clipboard.primaryClip?.getItemAt(0)?.text?.toString().orEmpty()
+        assertTrue(copied.contains("gx7eu"))
+        assertTrue(copied.contains("ladoo"))
+
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val launched = shadowApp.nextStartedActivity
+        org.junit.Assert.assertNotNull(launched)
+        assertEquals(android.content.Intent.ACTION_CHOOSER, launched.action)
+        val targetIntent = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
+            launched.getParcelableExtra(android.content.Intent.EXTRA_INTENT, android.content.Intent::class.java)
+        } else {
+            @Suppress("DEPRECATION")
+            launched.getParcelableExtra(android.content.Intent.EXTRA_INTENT)
+        }
+        org.junit.Assert.assertNotNull(targetIntent)
+        assertEquals(android.content.Intent.ACTION_SEND, targetIntent?.action)
+        assertEquals("text/plain", targetIntent?.type)
+        val sharedBody = targetIntent?.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(sharedBody.contains("gx7eu"))
+        assertTrue(sharedBody.contains("ladoo"))
+        composeRule.onNodeWithTag("packing_feedback_banner").assertIsDisplayed()
+    }
+
+    @Test
+    fun packingSummaryShareWhatsAppTargetsInstalledWhatsAppViaActionSend() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+
+        // Register com.whatsapp as an ACTION_SEND (text/plain) handler in Robolectric
+        val shadowPm = org.robolectric.Shadows.shadowOf(app.packageManager)
+        val waResolveInfo = android.content.pm.ResolveInfo().apply {
+            activityInfo = android.content.pm.ActivityInfo().apply {
+                packageName = "com.whatsapp"
+                name = "com.whatsapp.ContactPicker"
+            }
+        }
+        val probe = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            setPackage("com.whatsapp")
+        }
+        shadowPm.addResolveInfoForIntent(probe, waResolveInfo)
+
+        val orders = listOf(
+            OrderRecord(
+                id = 12L,
+                invoiceNumber = "AF-2026-0002",
+                customerName = "jaiaj",
+                customerPhone = "",
+                status = OrderStatus.PENDING,
+                paymentStatus = PaymentStatus.UNPAID,
+                grandTotal = 2000.0,
+                items = listOf(
+                    com.example.data.model.OrderLineItem(
+                        catalogItemId = 1L,
+                        itemName = "ladoo",
+                        packGrams = 250,
+                        quantity = 4,
+                        unitPrice = 250.0,
+                        sellingPricePerKg = 1000.0,
+                        vendorCostPerKg = 600.0
+                    )
+                ),
+                createdAt = 1700000000000L
+            )
+        )
+
+        composeRule.setContent {
+            ArthFoodTheme(darkTheme = true) {
+                com.example.ui.components.DailyPackingSummaryDialog(
+                    orders = orders,
+                    profile = BusinessProfile(businessName = "gx7eu"),
+                    dateRangeLabel = "All Time",
+                    strings = strings,
+                    onDismiss = {}
+                )
+            }
+        }
+
+        composeRule.onNodeWithTag("share_packing_list_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val shadowApp = org.robolectric.Shadows.shadowOf(app)
+        val launched = shadowApp.nextStartedActivity
+        org.junit.Assert.assertNotNull(launched)
+        assertEquals(android.content.Intent.ACTION_SEND, launched.action)
+        assertEquals("com.whatsapp", launched.`package`)
+        assertEquals("text/plain", launched.type)
+        val sharedBody = launched.getStringExtra(android.content.Intent.EXTRA_TEXT).orEmpty()
+        assertTrue(sharedBody.contains("gx7eu"))
+        assertTrue(sharedBody.contains("ladoo"))
+        composeRule.onNodeWithTag("packing_feedback_banner").assertIsDisplayed()
+        composeRule.onNodeWithText(strings.workflow.packingSharedToast).assertIsDisplayed()
+    }
+
+    @Test
+    fun manageBusinessTabVendorTrackingSwitchTogglesAndUpdatesCopy() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+        var vendorTrackingState = true
+
+        composeRule.setContent {
+            var vendorTracking by remember { mutableStateOf(true) }
+            ArthFoodTheme(darkTheme = false) {
+                ManageBusinessTab(
+                    strings = strings,
+                    profile = BusinessProfile(),
+                    appLanguage = AppLanguage.EN,
+                    invoiceLanguage = AppLanguage.EN,
+                    themeMode = AppThemeMode.LIGHT,
+                    packSizes = emptyList(),
+                    onAppLanguageChange = {},
+                    onInvoiceLanguageChange = {},
+                    onThemeModeChange = { _, _ -> },
+                    onPickLogo = {},
+                    onRemoveLogo = {},
+                    onSaveProfile = {},
+                    onAddOrUpdatePackSize = { _, _, _ -> },
+                    onDeletePackSize = {},
+                    vendorTracking = vendorTracking,
+                    onToggleVendorTracking = { enabled ->
+                        vendorTracking = enabled
+                        vendorTrackingState = enabled
+                    }
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("business_mode_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("vendor_tracking_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(strings.common.vendorTrackingOnDesc).assertIsDisplayed()
+
+        composeRule.onNodeWithTag("vendor_tracking_switch").performClick()
+        composeRule.waitForIdle()
+
+        assertFalse(vendorTrackingState)
+        composeRule.onNodeWithText(strings.common.vendorTrackingOffDesc).assertIsDisplayed()
+    }
+
+    @Test
+    fun manageScreenHidesVendorsTabAndRedirectsInManufacturerMode() {
+        val app = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.app.Application>()
+        val viewModel = com.example.ui.AppViewModel(app)
+        val strings = StringsRepo.get(AppLanguage.EN)
+        var toggleVendorTracking: ((Boolean) -> Unit)? = null
+
+        viewModel.selectManageTab(com.example.data.model.ManageTab.VENDORS)
+
+        composeRule.setContent {
+            var vendorTracking by remember { mutableStateOf(true) }
+            toggleVendorTracking = { vendorTracking = it }
+            val activeTab by viewModel.activeManageTab.collectAsStateWithLifecycle()
+
+            ArthFoodTheme(darkTheme = false) {
+                com.example.ui.screens.ManageScreen(
+                    viewModel = viewModel,
+                    strings = strings,
+                    activeTab = activeTab,
+                    profile = BusinessProfile(),
+                    appLanguage = AppLanguage.EN,
+                    invoiceLanguage = AppLanguage.EN,
+                    themeMode = AppThemeMode.LIGHT,
+                    onThemeModeChange = { _, _ -> },
+                    licenseState = LicenseState(),
+                    lockedRates = true,
+                    stockTracking = false,
+                    packSizes = listOf(250, 500),
+                    packSizeDetails = emptyList(),
+                    catalogItems = emptyList(),
+                    vendors = emptyList(),
+                    vendorPayments = emptyList(),
+                    customers = emptyList(),
+                    autoBackupFolderUri = "",
+                    hasPin = false,
+                    vendorTracking = vendorTracking
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("manage_subtab_vendors").assertIsDisplayed()
+
+        composeRule.runOnUiThread {
+            toggleVendorTracking?.invoke(false)
+        }
+        composeRule.waitForIdle()
+
+        assertEquals(com.example.data.model.ManageTab.BUSINESS, viewModel.activeManageTab.value)
+        composeRule.onNodeWithTag("manage_subtab_vendors").assertDoesNotExist()
+        composeRule.onNodeWithTag("business_mode_card").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun manageRatesProfitTabManufacturerModeSuppressesVendorAlertAndShowsMakingCost() {
+        val strings = StringsRepo.get(AppLanguage.EN)
+
+        composeRule.setContent {
+            ArthFoodTheme(darkTheme = false) {
+                com.example.ui.screens.ManageRatesProfitTab(
+                    strings = strings,
+                    lockedRates = false,
+                    stockTracking = false,
+                    packSizes = listOf(250, 500),
+                    catalogItems = listOf(
+                        CatalogItem(
+                            id = 1L,
+                            name = "Besan Ladoo",
+                            sellingPricePerKg = 500.0,
+                            vendorCostPerKg = 0.0
+                        )
+                    ),
+                    vendors = emptyList(),
+                    orders = emptyList(),
+                    onToggleLockedRates = {},
+                    onToggleStockTracking = {},
+                    onSaveCatalogItem = {},
+                    onDeleteCatalogItem = {},
+                    onAddStockToItem = { _, _ -> },
+                    dateRangeBounds = { _, _, _ -> 0L to Long.MAX_VALUE },
+                    dateRangeLabel = { _, _, _ -> strings.allTime },
+                    computeProfit = { _, _, _ ->
+                        com.example.data.model.ProfitSummary(
+                            orderCount = 1,
+                            freeSampleCount = 0,
+                            totalSales = 500.0,
+                            totalVendorCost = 0.0,
+                            deliveryAndOtherCharges = 0.0,
+                            netProfit = 500.0,
+                            marginPercent = 100.0,
+                            missingVendorOrCostLines = 1
+                        )
+                    },
+                    onShareProfitJpg = { _, _ -> },
+                    vendorTracking = false,
+                    onToggleVendorTracking = {}
+                )
+            }
+        }
+
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("missing_vendor_cost_alert").assertDoesNotExist()
+        assertTrue(composeRule.onAllNodesWithText(strings.common.productionCostLabel).fetchSemanticsNodes().isNotEmpty())
+        composeRule.onNodeWithTag("rates_vendor_tracking_switch").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("catalog_vendor_name_field").assertDoesNotExist()
+        composeRule.onNodeWithText("${strings.common.productionCostPerKgLabel} (optional)").performScrollTo().assertIsDisplayed()
+    }
+}

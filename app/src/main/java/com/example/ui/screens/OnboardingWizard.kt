@@ -96,6 +96,7 @@ import com.example.ui.components.ConfirmDialog
 import com.example.ui.components.FieldValidationState
 import com.example.ui.components.FormValidators
 import com.example.ui.components.LiquidSegmentedPillBar
+import com.example.ui.components.LiquidSwitch
 import com.example.ui.components.ValidatedTrailingIcon
 import com.example.ui.components.arthFoodAlphaBorder
 import com.example.ui.components.concentricCornerRadius
@@ -132,7 +133,9 @@ fun OnboardingWizard(
     onDeleteCatalogItem: (Long) -> Unit,
     onImportBackupUri: (Uri) -> Unit,
     onRestoreBackupText: (String) -> Unit,
-    onComplete: (BusinessProfile) -> Unit
+    onComplete: (BusinessProfile) -> Unit,
+    vendorTracking: Boolean = true,
+    onToggleVendorTracking: (Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -808,6 +811,34 @@ fun OnboardingWizard(
 
                         ArthFoodCard {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            text = strings.common.vendorTrackingToggleTitle,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            color = semanticColors.accentText
+                                        )
+                                        Text(
+                                            text = if (vendorTracking) strings.common.vendorTrackingOnDesc else strings.common.vendorTrackingOffDesc,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    LiquidSwitch(
+                                        checked = vendorTracking,
+                                        onCheckedChange = onToggleVendorTracking,
+                                        modifier = Modifier.testTag("vendor_tracking_onboarding_switch")
+                                    )
+                                }
+                            }
+                        }
+
+                        ArthFoodCard {
+                            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(strings.catalogItemsTitle, style = MaterialTheme.typography.titleMedium)
                                 OutlinedTextField(
                                     value = itemName,
@@ -846,40 +877,57 @@ fun OnboardingWizard(
                                     OutlinedTextField(
                                         value = itemVendorCost,
                                         onValueChange = { itemVendorCost = it },
-                                        label = { Text("${strings.vendorCostPerKg} (optional)") },
+                                        label = {
+                                            Text(
+                                                "${if (vendorTracking) strings.vendorCostPerKg else strings.common.productionCostPerKgLabel} (optional)"
+                                            )
+                                        },
                                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                         singleLine = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                 }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(
-                                        value = itemVendorName,
-                                        onValueChange = { itemVendorName = it },
-                                        label = { Text("${strings.vendorNameLabel} (optional)") },
-                                        singleLine = true,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                val submitCatalogItem: () -> Unit = {
+                                    val sell = itemSellPrice.toDoubleOrNull() ?: 0.0
+                                    val cost = itemVendorCost.toDoubleOrNull() ?: 0.0
+                                    itemNameTouched = true
+                                    itemPriceTouched = true
+                                    if (itemNameState.isValid && itemPriceState.isValid) {
+                                        onSaveCatalogItem(
+                                            CatalogItem(
+                                                name = itemName.trim(),
+                                                sellingPricePerKg = Formatters.round2(sell),
+                                                vendorCostPerKg = Formatters.round2(cost),
+                                                vendorName = if (vendorTracking) itemVendorName.trim() else ""
+                                            )
+                                        )
+                                        itemName = ""; itemSellPrice = ""; itemVendorCost = ""; itemVendorName = ""
+                                        itemNameTouched = false; itemPriceTouched = false
+                                    }
+                                }
+                                if (vendorTracking) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        OutlinedTextField(
+                                            value = itemVendorName,
+                                            onValueChange = { itemVendorName = it },
+                                            label = { Text("${strings.vendorNameLabel} (optional)") },
+                                            singleLine = true,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("onboarding_vendor_name_field")
+                                        )
+                                        Button(
+                                            onClick = submitCatalogItem,
+                                            modifier = Modifier
+                                                .height(48.dp)
+                                                .liquidTactilePress(showTopHighlight = true)
+                                        ) { Text(strings.addItem) }
+                                    }
+                                } else {
                                     Button(
-                                        onClick = {
-                                            val sell = itemSellPrice.toDoubleOrNull() ?: 0.0
-                                            val cost = itemVendorCost.toDoubleOrNull() ?: 0.0
-                                            itemNameTouched = true
-                                            itemPriceTouched = true
-                                            if (itemNameState.isValid && itemPriceState.isValid) {
-                                                onSaveCatalogItem(
-                                                    CatalogItem(
-                                                        name = itemName.trim(),
-                                                        sellingPricePerKg = Formatters.round2(sell),
-                                                        vendorCostPerKg = Formatters.round2(cost),
-                                                        vendorName = itemVendorName.trim()
-                                                    )
-                                                )
-                                                itemName = ""; itemSellPrice = ""; itemVendorCost = ""; itemVendorName = ""
-                                                itemNameTouched = false; itemPriceTouched = false
-                                            }
-                                        },
+                                        onClick = submitCatalogItem,
                                         modifier = Modifier
+                                            .fillMaxWidth()
                                             .height(48.dp)
                                             .liquidTactilePress(showTopHighlight = true)
                                     ) { Text(strings.addItem) }
@@ -899,7 +947,14 @@ fun OnboardingWizard(
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(c.name, style = MaterialTheme.typography.titleSmall)
                                                 Text(
-                                                    "Sell ${Formatters.formatINR(c.sellingPricePerKg)}/kg • Cost ${Formatters.formatINR(c.vendorCostPerKg)}/kg",
+                                                    text = if (vendorTracking) {
+                                                        "Sell ${Formatters.formatINR(c.sellingPricePerKg)}/kg • Cost ${Formatters.formatINR(c.vendorCostPerKg)}/kg"
+                                                    } else {
+                                                        strings.common.itemRatesManufacturerSummary(
+                                                            Formatters.formatINR(c.sellingPricePerKg),
+                                                            if (c.vendorCostPerKg > 0.0) Formatters.formatINR(c.vendorCostPerKg) else ""
+                                                        )
+                                                    },
                                                     style = MaterialTheme.typography.bodySmall.copy(fontFeatureSettings = "tnum"),
                                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                                 )

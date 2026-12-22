@@ -175,7 +175,8 @@ fun NewOrderScreen(
     scrollState: ScrollState = rememberScrollState(),
     duplicateDraft: OrderRecord? = null,
     duplicateDraftToken: Int = 0,
-    duplicateSourceInvoice: String = ""
+    duplicateSourceInvoice: String = "",
+    vendorTracking: Boolean = true
 ) {
     val isEditing = editingOrder != null
     val isDuplicating = !isEditing && duplicateDraft != null
@@ -1259,7 +1260,10 @@ fun NewOrderScreen(
                                 .clickable { isFreeSample = !isFreeSample; unitPriceTouched = false }
                         ) {
                             Checkbox(checked = isFreeSample, onCheckedChange = { isFreeSample = it; unitPriceTouched = false })
-                            Text(strings.freeSampleCheckbox, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                text = if (vendorTracking) strings.freeSampleCheckbox else strings.common.freeSampleCheckboxManufacturer,
+                                style = MaterialTheme.typography.bodySmall
+                            )
                         }
 
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1385,7 +1389,11 @@ fun NewOrderScreen(
                                                     )
                                                     Text(
                                                         text = if (li.isFreeSample) {
-                                                            "${strings.freeSampleBadge} • ₹0.00 (Cost ${Formatters.formatINR(li.lineCostTotal)})"
+                                                            when {
+                                                                vendorTracking -> "${strings.freeSampleBadge} • ₹0.00 (Cost ${Formatters.formatINR(li.lineCostTotal)})"
+                                                                li.lineCostTotal > 0.0 -> "${strings.freeSampleBadge} • ₹0.00 (${strings.common.prodCostShortLabel} ${Formatters.formatINR(li.lineCostTotal)})"
+                                                                else -> "${strings.freeSampleBadge} • ₹0.00"
+                                                            }
                                                         } else {
                                                             "${Formatters.formatINR(li.unitPrice)} × ${li.quantity} = ${Formatters.formatINR(li.lineSaleTotal)}"
                                                         },
@@ -1573,11 +1581,19 @@ fun NewOrderScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = strings.freeSampleNotice(
-                                        freeSamplePacks,
-                                        Formatters.formatINR(freeSampleRateWorth),
-                                        Formatters.formatINR(freeSampleCost)
-                                    ),
+                                    text = if (vendorTracking) {
+                                        strings.freeSampleNotice(
+                                            freeSamplePacks,
+                                            Formatters.formatINR(freeSampleRateWorth),
+                                            Formatters.formatINR(freeSampleCost)
+                                        )
+                                    } else {
+                                        strings.common.freeSampleNoticeManufacturer(
+                                            freeSamplePacks,
+                                            Formatters.formatINR(freeSampleRateWorth),
+                                            if (freeSampleCost > 0.0) Formatters.formatINR(freeSampleCost) else ""
+                                        )
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = semanticColors.warningOnSurface
                                 )
@@ -1636,11 +1652,19 @@ fun NewOrderScreen(
                                 )
                             }
                         }
-                        Text(
-                            text = "Cost ${Formatters.formatINR(totalVendorCost)}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (vendorTracking) {
+                            Text(
+                                text = "Cost ${Formatters.formatINR(totalVendorCost)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else if (totalVendorCost > 0.0) {
+                            Text(
+                                text = "${strings.common.prodCostShortLabel} ${Formatters.formatINR(totalVendorCost)}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
                     }
                     Spacer(Modifier.height(8.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

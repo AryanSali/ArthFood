@@ -91,6 +91,9 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     val stockTracking: StateFlow<Boolean> = prefs.stockTracking
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    val vendorTracking: StateFlow<Boolean> = prefs.vendorTracking
+        .stateIn(viewModelScope, SharingStarted.Eagerly, true)
+
     val lastBackupAt: StateFlow<Long> = prefs.lastBackupAt
         .stateIn(viewModelScope, SharingStarted.Eagerly, 0L)
 
@@ -299,7 +302,11 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectManageTab(tab: ManageTab) {
-        _activeManageTab.value = tab
+        if (!vendorTracking.value && tab == ManageTab.VENDORS) {
+            _activeManageTab.value = ManageTab.BUSINESS
+        } else {
+            _activeManageTab.value = tab
+        }
     }
 
     fun openBackupTab() {
@@ -510,6 +517,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setStockTracking(enabled: Boolean) {
         viewModelScope.launch { prefs.setStockTracking(enabled) }
+    }
+
+    fun setVendorTracking(enabled: Boolean) {
+        viewModelScope.launch {
+            prefs.setVendorTracking(enabled)
+            if (!enabled && _activeManageTab.value == ManageTab.VENDORS) {
+                _activeManageTab.value = ManageTab.BUSINESS
+            }
+            val msg = if (enabled) {
+                strings.value.common.vendorTrackingEnabledToast
+            } else {
+                strings.value.common.vendorTrackingDisabledToast
+            }
+            showToast(msg, ToastTone.INFO)
+        }
     }
 
     fun parseWhatsAppOrder(text: String): ParsedWhatsAppOrder {
@@ -724,7 +746,8 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                         summary = summary,
                         dateLabel = dateLabel,
                         profile = businessProfile.value,
-                        invoiceLang = invoiceLanguage.value
+                        invoiceLang = invoiceLanguage.value,
+                        vendorTracking = vendorTracking.value
                     )
                 }
                 _previewImage.value = PreviewImagePayload(
@@ -915,15 +938,21 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _excelExportState.value = AsyncActionState.Running(0.05f)
             val resolvedLabel = dateLabel.ifBlank { strings.value.allTime }
+            val vendorEnabled = vendorTracking.value
             runCatching {
-                val file = repo.exportExcelToCacheFile(startMs, endMs, resolvedLabel) { p ->
+                val file = repo.exportExcelToCacheFile(
+                    startMs = startMs,
+                    endMs = endMs,
+                    dateLabel = resolvedLabel,
+                    vendorTracking = vendorEnabled
+                ) { p ->
                     _excelExportState.value = AsyncActionState.Running(p)
                 }
                 ImageRenderer.shareFile(
                     getApplication(),
                     file,
                     "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    strings.value.export4SheetExcel
+                    if (vendorEnabled) strings.value.export4SheetExcel else strings.value.common.export3SheetExcel
                 )
                 file
             }.onSuccess { file ->

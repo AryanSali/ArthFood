@@ -152,6 +152,8 @@ data class CatalogItem(
                         if (g != null && g > 0 && p > 0.0) put(g, p)
                     }
                 }
+            }.onFailure { err ->
+                android.util.Log.w("CatalogItem", "Failed to parse packPriceOverridesJson", err)
             }.getOrDefault(emptyMap())
         }
     }

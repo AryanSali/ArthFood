@@ -18,13 +18,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Chat
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -62,10 +65,12 @@ import com.example.data.model.CustomerPayment
 import com.example.data.model.CustomerSummary
 import com.example.data.model.OrderRecord
 import com.example.i18n.AppStrings
+import com.example.ui.ToastTone
 import com.example.ui.theme.ArthFoodTheme
 import com.example.util.BusinessInsightsHelper
 import com.example.util.Formatters
 import com.example.util.OrderPackingHelper
+import kotlinx.coroutines.delay
 
 @Composable
 fun CustomerKhataDialog(
@@ -80,7 +85,6 @@ fun CustomerKhataDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val showToast = LocalAppToastDispatcher.current
     val semanticColors = ArthFoodTheme.colors
     val ik = strings.insightsAndKhata
 
@@ -104,6 +108,16 @@ fun CustomerKhataDialog(
     var mode by remember(customer.key) { mutableStateOf("UPI") }
     var note by remember(customer.key) { mutableStateOf("") }
     var showUpiQrDialog by remember { mutableStateOf(false) }
+    var dialogFeedback by remember(customer.key) { mutableStateOf<Pair<String, ToastTone>?>(null) }
+    LaunchedEffect(dialogFeedback) {
+        if (dialogFeedback != null) {
+            delay(3500L)
+            dialogFeedback = null
+        }
+    }
+    val onDialogToast: (String, ToastTone) -> Unit = { msg, tone ->
+        dialogFeedback = msg to tone
+    }
 
     val amountValidationErr = selectedOrder?.let { target ->
         FormValidators.validatePartialPaid(
@@ -216,22 +230,18 @@ fun CustomerKhataDialog(
                         }
                         Button(
                             onClick = {
-                                if (customer.phone.isBlank()) {
-                                    showToast?.invoke(strings.workflow.noPhoneForReminder, com.example.ui.ToastTone.WARNING)
-                                } else {
-                                    val msg = OrderPackingHelper.buildCustomerDueReminderMessage(
-                                        customer = customer,
-                                        profile = profile,
-                                        strings = strings
-                                    )
-                                    openWhatsAppMessage(
-                                        context = context,
-                                        phone = customer.phone,
-                                        message = msg,
-                                        onShowToast = showToast,
-                                        strings = strings
-                                    )
-                                }
+                                val msg = OrderPackingHelper.buildCustomerDueReminderMessage(
+                                    customer = customer,
+                                    profile = profile,
+                                    strings = strings
+                                )
+                                openWhatsAppMessage(
+                                    context = context,
+                                    phone = customer.phone,
+                                    message = msg,
+                                    onShowToast = onDialogToast,
+                                    strings = strings
+                                )
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier
@@ -243,6 +253,52 @@ fun CustomerKhataDialog(
                             Icon(Icons.AutoMirrored.Filled.Chat, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(6.dp))
                             Text(strings.workflow.remindPayment, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = dialogFeedback != null) {
+                        dialogFeedback?.let { (message, tone) ->
+                            val containerColor = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> MaterialTheme.colorScheme.errorContainer
+                                ToastTone.SUCCESS -> MaterialTheme.colorScheme.primaryContainer
+                                ToastTone.INFO -> MaterialTheme.colorScheme.secondaryContainer
+                            }
+                            val contentColor = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> MaterialTheme.colorScheme.onErrorContainer
+                                ToastTone.SUCCESS -> MaterialTheme.colorScheme.onPrimaryContainer
+                                ToastTone.INFO -> MaterialTheme.colorScheme.onSecondaryContainer
+                            }
+                            val icon = when (tone) {
+                                ToastTone.WARNING, ToastTone.ERROR -> Icons.Default.Warning
+                                ToastTone.SUCCESS -> Icons.Default.CheckCircle
+                                ToastTone.INFO -> Icons.Default.Info
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = containerColor,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("khata_feedback_banner")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = icon,
+                                        contentDescription = null,
+                                        tint = contentColor,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = message,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = contentColor,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

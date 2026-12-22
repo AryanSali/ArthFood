@@ -285,24 +285,28 @@ fun UpiPayQrDialog(
                     ) {
                         Button(
                             onClick = {
-                                val bmp = ImageRenderer.renderUpiPayCardJpg(
-                                    context = context,
-                                    customerTitle = title,
-                                    subtitle = subtitle,
-                                    amount = amount,
-                                    upiId = cleanUpi,
-                                    profile = profile,
-                                    invoiceLang = invoiceLang
-                                )
-                                val safeName = subtitle.ifBlank { title }
-                                    .replace(Regex("[^A-Za-z0-9_-]"), "_")
-                                    .take(28)
-                                val file = ImageRenderer.saveBitmapToCacheJpg(
-                                    context = context,
-                                    bitmap = bmp,
-                                    fileName = "ArthFood_UPI_Pay_$safeName.jpg"
-                                )
-                                ImageRenderer.shareFile(context, file, "image/jpeg", ik.upiPayQrTitle)
+                                runCatching {
+                                    val bmp = ImageRenderer.renderUpiPayCardJpg(
+                                        context = context,
+                                        customerTitle = title,
+                                        subtitle = subtitle,
+                                        amount = amount,
+                                        upiId = cleanUpi,
+                                        profile = profile,
+                                        invoiceLang = invoiceLang
+                                    )
+                                    val safeName = subtitle.ifBlank { title }
+                                        .replace(Regex("[^A-Za-z0-9_-]"), "_")
+                                        .take(28)
+                                    val file = ImageRenderer.saveBitmapToCacheJpg(
+                                        context = context,
+                                        bitmap = bmp,
+                                        fileName = "ArthFood_UPI_Pay_$safeName.jpg"
+                                    )
+                                    ImageRenderer.shareFile(context, file, "image/jpeg", ik.upiPayQrTitle)
+                                }.onFailure {
+                                    showToast?.invoke(strings.common.whatsappNotAvailableToast, com.example.ui.ToastTone.WARNING)
+                                }
                             },
                             contentPadding = PaddingValues(horizontal = 12.dp),
                             modifier = Modifier
